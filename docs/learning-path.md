@@ -63,6 +63,7 @@ flowchart LR
 | 04 | [图像与视频研究路线](chapters/04-image-video-roadmap.md) | 设计一个控制变量的预训练模型实验计划 | 能解释潜空间压缩、条件引导、时空建模与评价风险 |
 | 09（可选） | [预训练图像实践](chapters/09-pretrained-image-lab.md) | 固定SD1.4模型、噪声与DDIM网格，完成CPU生成与引导对照 | 能核对latent/文本/调用预算，复查成本和具体样本；需独立环境及约5.11GiB权重 |
 | 10（可选） | [SVD视频运行与失败分析](chapters/10-pretrained-video-lab.md) | 固定参考图、两随机流和sigma网格，按阶段预算生成全部视频帧 | 能核对帧轴/条件fps/联合调用，复算噪声与播放时间，分析低分辨率失败；另需约8.40GiB权重 |
+| 11（效率专题） | [高效 attention](chapters/11-efficient-attention.md) | 推导 online softmax 与块稀疏误差界；运行 CPU 演示比较校准 mask、非对称缓存、Swin 布局与 FlexAttention | 能用丢失质量解释稀疏误差，用 tile 计数解释稀疏为何需要对齐布局 |
 
 符号统一见[术语与符号表](notation.md)，高频概念可从[中英术语索引](glossary.md)直接跳到具体章节。每章的练习都给出提示或参考答案；作答时同时说明公式依赖的假设。
 

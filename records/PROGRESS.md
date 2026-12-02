@@ -772,3 +772,10 @@ PR8基底同步：当前工作分支feat/meanflow-average-velocity已合入PR7�
 恢复优先级：先独立复现并修复quality中断记录，再接入GroupNorm例并做文档/教学块/页面验收；发布尺寸SVD基线需重新声明资源预算，真实读者评价和实际schedule事件仍待观察。当前stars=0，1k+ star继续作为长期目标。
 
 暂停检查点验证：合并后main push43102187504 success，下载并核对完整artifact，208 tests、19教学块、7smokes与全部11份退出记录通过。暂停文档1050个本地链接0错误；运行源文件、测试、脚本、锁和workflow与已通过main完全相同。
+
+
+## 2026-12-02：第11章高效attention（本机，暂停后首个内容PR）
+
+读者问题：课程缺高效attention，读者无法用推导解释块稀疏误差、离线校准mask与窗口布局为何影响速度。新增[11章](../docs/chapters/11-efficient-attention.md)、`src/genai_study/efficient_attention.py`与18项测试，learning-path加一行。内容：online softmax递推的精确性、块稀疏误差恒等式与上界、CalibAtt离线校准（玩具用随机Fourier位置核）、非对称mask的KV缓存、Swin roll+mask等价稠密mask及布局对tile计数的影响、FlexAttention BlockMask计数核对。
+
+验证（macOS arm64，Python 3.12，torch 2.6.0 CPU，本机uv环境）：`.venv/bin/python -m pytest -q` 226 passed（97.9s）；`.venv/bin/python scripts/check_docs.py` 1055本地链接0错误；演示输出逐字记录在11章§9。限制：只核对代数与tile计数，没有GPU计时；FlexAttention在CPU eager下只验证语义；Wan宽度与token数在练习A中标[待核]。没有运行完整`scripts/quality.sh`（未改共享代码/依赖）。云工作区暂停状态与PAUSE.md恢复顺序不变。
