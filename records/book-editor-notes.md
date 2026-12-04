@@ -94,3 +94,6 @@
 - view book18-latent-tokens.png
 - cross: ch12 §5.5 83% (d=1152) vs ch18 52% (Wan real) — add reconciling sentence
 - added: 2310.05737, 2412.07772, 2104.09864
+## ch15 (unfinished, caeb5d0): §1–§5.2 done; §4.4, §5.3, §6–§9, lineage, exercises, skeleton, summary, sources 待写. unused: book15-meanflow.png, book15-students.png. local Φ, f (consistency fn — clashes f=g^{-1}), w=dx/du=−v, w̄
+## ch17 (draft, ad17995): all sections; unverified CogVideoX full-attn motivation, LAION scale; noise-levers png not re-viewed; local r_u, N, c_s/c_t, F_z, ρ (clashes ch08 ρ). added 2210.02303 2305.10474 2303.13439 2404.12391
+## ch19 (draft): all sections; view book19-schedule.png, book19-two-token.png; from memory: MaskGIT Gumbel 4.5, VAR 680 tokens, MaskGIT FID 6.18/15.78, DALL·E/Parti numbers, figure numbers MaskGIT Fig2 VAR Fig4 MAR Figs 2/3/6; S symbol clash; α_u reused as survival prob. added 2301.00704 2203.01941 2312.02116 2110.02037
