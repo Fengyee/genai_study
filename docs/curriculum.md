@@ -205,7 +205,7 @@ flowchart LR
 
 - **核心问题：** 当前大规模视频模型的配方：因果 3D VAE、时空 patch、全注意力、数据与训练阶段。
 - **必须推出：** 因果 3D 卷积 VAE 的时间压缩；时空 patch 后的 token 数与注意力成本；全注意力与因子化注意力的取舍；多阶段训练（低分辨率到高分辨率、图像与视频联合）；长视频与自回归视频生成（diffusion forcing 的逐帧噪声水平）。
-- **论文：** 必读 CogVideoX（2408.06072）、Wan（2503.20314）。应读 HunyuanVideo（2412.03603）、LTX-Video（2501.00103）、Diffusion Forcing（2407.01392）、OpenAI 视频生成技术报告（2024，openai.com/research/video-generation-models-as-world-simulators）。了解 Self Forcing（2506.08009）、LTX-2（2601.03233）、Genie（2402.15391）。
+- **论文：** 必读 CogVideoX（2408.06072）、Wan（2503.20314）。应读 HunyuanVideo（2412.03603）、LTX-Video（2501.00103）、Diffusion Forcing（2407.01392）、OpenAI 视频生成技术报告（2024，openai.com/index/video-generation-models-as-world-simulators）。了解 Self Forcing（2506.08009）、LTX-2（2601.03233）、Genie（2402.15391）。
 - **素材：** 阅读卡 `readings/wan-video-2025.md`、`readings/video-training-svd-cogvideox.md`、`readings/ltx2-video-audio-2026.md`。
 
 ### 19 自回归、掩码与离散生成
