@@ -1,6 +1,6 @@
 # 贡献指南
 
-欢迎修正数学、实现、教学和可复现性问题。请先读 [学习路线](docs/learning-path.md)、[符号约定](docs/notation.md) 与 [质量 backlog](records/BACKLOG.md)。本项目面向熟悉 PyTorch 的研究生，主文档为中文；英文术语和论文标题保留以便检索。
+欢迎修正数学、实现、教学和可复现性问题。教学内容的首要标准是 [内容准则](docs/content-guide.md)：读者、目标、章节模板与写作风格以它为准。其次请读 [学习路线](docs/learning-path.md)、[符号约定](docs/notation.md) 与 [质量 backlog](records/BACKLOG.md)。本项目面向熟悉 PyTorch 的研究生，主文档为中文；英文术语和论文标题保留以便检索。
 
 ## 一次贡献的最小闭环
 
@@ -10,7 +10,7 @@
 4. 按 README 安装环境；运行 `bash scripts/quality.sh`。数学改动需附独立推导、解析特例或反例；说明未运行的昂贵检查。
 5. 在 records/PROGRESS.md 记录变更、证据、命令、结果和限制；更新 backlog。提交 PR，不直接向 main 添加项目内容。
 
-每章应有目标、先修、范围、核心推导/直觉、实践、误区、练习、提示或参考解答、原始来源。新增示例需写清随机性、CPU/GPU、依赖、运行成本、结果文件与失败诊断。不得提交密钥、付费 API 默认调用、外部数据集复制品或大型模型权重。
+章节结构按[内容准则的章节模板](docs/content-guide.md#章节模板)组织。新增示例需写清随机性、CPU/GPU、依赖、运行成本、结果文件与失败诊断。不得提交密钥、付费 API 默认调用、外部数据集复制品或大型模型权重。
 
 部分轻量CPU代码块通过紧邻围栏的`<!-- cpu-check: identifier -->`标记进入[教学例子检查](scripts/check_lesson_examples.py)。修改这些块时保留ID与断言，并直接运行检查；新增ID需同时加入脚本中固定文件的白名单，确认无需下载、权重、训练产物或写文件且能在20秒预算内完成。脚本只接受Python围栏或受支持的单一Python heredoc。昂贵实验继续按专门章节验证并记录范围。
 

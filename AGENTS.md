@@ -1,6 +1,6 @@
 # Maintainer instructions
 
-Read README.md, docs/learning-path.md, docs/notation.md, records/PROGRESS.md and records/BACKLOG.md before changing content. Preserve user edits. This cloud task is already isolated: use the existing checkout; create no worktree unless explicitly requested.
+Read docs/content-guide.md first: it is the primary standard for all teaching content (reader, goal, chapter template, writing style) and overrides other guidance on writing and structure. Then read README.md, docs/learning-path.md, docs/notation.md, records/PROGRESS.md and records/BACKLOG.md before changing content. Preserve user edits. This cloud task is already isolated: use the existing checkout; create no worktree unless explicitly requested.
 
 Work in reviewable rounds: identify one reader problem, collect primary evidence, implement, validate, update records, commit on a feature branch, submit through a PR. Never force push. Do not represent an unmerged workflow as deployed or a planned chapter as complete.
 
