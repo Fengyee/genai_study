@@ -2,9 +2,9 @@
 
     .venv/bin/python scripts/figures/book07_snippets.py
 
-CPU, fixed seeds, about 15 seconds. The minibatch-OT block needs SciPy, which is not a
-dependency of this repository; it is skipped when SciPy is missing.
+CPU, fixed seeds, about 15 seconds. NumPy and PyTorch only.
 """
+import itertools
 import sys
 from pathlib import Path
 
@@ -20,19 +20,19 @@ torch.set_num_threads(1)
 # --- §3.4 posterior average: Monte Carlo against the closed form -------------------------
 rng = np.random.default_rng(0)
 m = np.array([-1.5, 1.5])                          # 数据：等概率取两个点
-x1 = rng.choice(m, size=2_000_000)
-eps = rng.normal(size=x1.size)                     # 噪声，与数据独立
+x = rng.choice(m, size=2_000_000)
+eps = rng.normal(size=x.size)                      # 噪声，与数据独立
 t, x_query = 0.45, 0.35
-x_t = (1 - t) * eps + t * x1
+x_t = (1 - t) * eps + t * x
 near = np.abs(x_t - x_query) < 0.01                # 经过 (x_query, t) 附近的条件路径
-print("MC 平均条件速度:", (x1 - eps)[near].mean())
+print("MC 平均条件速度:", (x - eps)[near].mean())
 
 logw = -0.5 * (x_query - t * m) ** 2 / (1 - t) ** 2   # 后验 ∝ N(x_query; t m_k, (1-t)^2)
 w = np.exp(logw - logw.max())
 w /= w.sum()
-u_cond = (m - x_query) / (1 - t)                   # 去 m_k 的条件速度
-print("后验权重:", w, "条件速度:", u_cond, "后验平均:", w @ u_cond)
-print("条件速度的条件方差（损失下限的被积项）:", (x1 - eps)[near].var())
+v_cond = (m - x_query) / (1 - t)                   # v_t(y|x = m_k)
+print("后验权重:", w, "条件速度:", v_cond, "后验平均:", w @ v_cond)
+print("条件速度的条件方差（损失下限的被积项）:", (x - eps)[near].var())
 
 # --- §4 CFM training loop and Euler sampler ----------------------------------------------
 torch.manual_seed(0)
@@ -105,23 +105,20 @@ for c in (0.0, 1.0, 3.0):
         t, dt = k / steps, 1 / steps
         v = marginal_velocity(x, t, means, std)
         eps_hat = x - t * v
-        # dx = (v + γ s) dt + sqrt(2 γ) dW，取 γ_t = c (1 - t)，于是 γ s = -c ε_hat
+        # dx = (v + κ s) dt + sqrt(2 κ) dW，κ_t = c (1 - t)，所以 κ s = -c ε_hat
         x = x + (v - c * eps_hat) * dt + np.sqrt(2 * c * (1 - t) * dt) * rng.normal(size=x.shape)
     print(f"c = {c}: 均值 {x.mean():+.3f}（数据 {means.mean():+.3f}），"
           f"方差 {x.var():.3f}（数据 {means.var() + std**2:.3f}）")
 
 # --- §8 minibatch OT pairing --------------------------------------------------------------
-try:
-    from scipy.optimize import linear_sum_assignment
-except ImportError:
-    print("SciPy 未安装，跳过 minibatch OT 代码块")
-else:
-    torch.manual_seed(0)
-    x = sample_data(64, torch.default_generator)
-    eps = torch.randn_like(x)
-    before = (x - eps).pow(2).sum(1).mean()
-    cost = torch.cdist(eps, x).pow(2)              # cost[i, j] = |ε_i - x_j|²
-    i, j = linear_sum_assignment(cost.numpy())     # 排列 σ 使 Σ_i cost[i, σ(i)] 最小
-    eps, x = eps[i], x[j]                          # 配对后照常构造 x_t 与目标 x - ε
-    assert (assignment(cost.numpy()) == j).all()   # 与本仓库绘图脚本的实现一致
-    print(f"batch 平均 |x-ε|²: 独立 {before:.2f} → OT {(x - eps).pow(2).sum(1).mean():.2f}")
+torch.manual_seed(0)
+x = sample_data(8, torch.default_generator)
+eps = torch.randn_like(x)
+before = (x - eps).pow(2).sum(1).mean()
+cost = torch.cdist(eps, x).pow(2)                                   # cost[i, j] = |ε_i - x_j|²
+perms = torch.tensor(list(itertools.permutations(range(len(x)))))   # 全部 B! 个排列，B ≤ 8 时可枚举
+rho = perms[cost[torch.arange(len(x)), perms].sum(1).argmin()]      # ρ = argmin Σ_i cost[i, ρ(i)]
+print("枚举与 Hungarian 的最优成本之差:",
+      float(cost[torch.arange(8), rho].sum() - cost[torch.arange(8), torch.as_tensor(assignment(cost.numpy()))].sum()))
+x = x[rho]                                                          # 配对后照常构造 x_t 与目标 x - ε
+print(f"B = 8 的 batch 平均 |x-ε|²: 独立 {before:.2f} → OT {(x - eps).pow(2).sum(1).mean():.2f}")

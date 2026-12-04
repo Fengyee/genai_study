@@ -170,7 +170,7 @@ def fm_diffusion(path):
         ax[2].plot(t, alpha / (alpha + sigma), color=color, lw=2, label=name)
     ax[0].set(title="系数：实线 $\\alpha_t$（数据），虚线 $\\sigma_t$（噪声）",
               xlabel="t（0 = 噪声，1 = 数据）")
-    ax[1].set(title="log SNR：$\\lambda_t=\\log(\\alpha_t^2/\\sigma_t^2)$",
+    ax[1].set(title="log SNR：$\\ell_t=\\log(\\alpha_t^2/\\sigma_t^2)$",
               xlabel="t（0 = 噪声，1 = 数据）", ylim=(-12, 12))
     ax[1].legend(fontsize=9, loc="upper left")
     ax[1].axhline(0, color="k", lw=0.5)

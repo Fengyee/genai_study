@@ -18,7 +18,7 @@
 
 ## 1. 动机：步数趋于无穷之后
 
-主线图是“把简单分布沿一条概率路径 $`p_t`$ 运输到数据分布”。04、05 两章各给了一种做法：
+主线图是“把简单分布沿一条概率路径 $`p_u`$ 运输到数据分布”。04、05 两章各给了一种做法：
 
 - NCSN（04 章）：准备一串噪声标准差 $`\sigma_1\lt\cdots\lt\sigma_N`$，学每个噪声水平下的 score，采样时逐级跑 Langevin。
 - DDPM（05 章）：定义 $`T`$ 步马尔可夫加噪链，学反向每一步的高斯均值，采样时走祖先采样。
@@ -113,7 +113,7 @@ u=0.25  均值 1.4513 (α x0 = 1.4473)  方差 0.4759 (σ² = 0.4763)
 u=1.00  均值 0.0151 (α x0 = 0.0131)  方差 1.0057 (σ² = 1.0000)
 ```
 
-模拟的均值、方差与闭式 $`\alpha(u)x_0`$、$`\sigma(u)^2`$ 吻合到采样误差之内。
+模拟的均值、方差与闭式 $`\alpha(u)x_0`$、$`\sigma(u)^2`$ 相差在千分之几，来自有限步长和有限样本。
 
 ### 2.3 线性 SDE 的均值与方差
 
@@ -127,25 +127,25 @@ u=1.00  均值 0.0151 (α x0 = 0.0131)  方差 1.0057 (σ² = 1.0000)
 m(u+\Delta u)=(1+f(u)\Delta u)\,m(u)\quad\Longrightarrow\quad \frac{m(u+\Delta u)-m(u)}{\Delta u}=f(u)\,m(u)\quad\xrightarrow{\ \Delta u\to0\ }\quad m'(u)=f(u)\,m(u).
 ```
 
-**方差。** 记每维方差 $`v(u)`$。$`x_u`$ 与新噪声 $`z`$ 独立，方差按系数平方相加：
+**方差。** 记每维方差 $`V(u)=\mathrm{Var}(x_u\mid x_0)`$。$`x_u`$ 与新噪声 $`z`$ 独立，方差按系数平方相加：
 
 ```math
-v(u+\Delta u)=(1+f\Delta u)^2\,v(u)+g^2\Delta u=v(u)+\big(2f\,v(u)+g^2\big)\Delta u+f^2v(u)\,\Delta u^2 .
+V(u+\Delta u)=(1+f\Delta u)^2\,V(u)+g^2\Delta u=V(u)+\big(2f\,V(u)+g^2\big)\Delta u+f^2V(u)\,\Delta u^2 .
 ```
 
 移项、除以 $`\Delta u`$、取极限，$`\Delta u^2`$ 项消失：
 
 ```math
-v'(u)=2f(u)\,v(u)+g(u)^2 .
+V'(u)=2f(u)\,V(u)+g(u)^2 .
 ```
 
-**与路径系数对应。** 把解写成 $`x_u\mid x_0\sim\mathcal N\big(\alpha(u)x_0,\ \sigma(u)^2I\big)`$，即 $`m=\alpha x_0`$、$`v=\sigma^2`$，初值 $`\alpha(0)=1`$、$`\sigma(0)=0`$。上面两个方程变成
+**与路径系数对应。** 把解写成 $`x_u\mid x_0\sim\mathcal N\big(\alpha(u)x_0,\ \sigma(u)^2I\big)`$，即 $`m=\alpha x_0`$、$`V=\sigma^2`$，初值 $`\alpha(0)=1`$、$`\sigma(0)=0`$。上面两个方程变成
 
 ```math
 \alpha'=f\,\alpha,\qquad (\sigma^2)'=2f\,\sigma^2+g^2 .
 ```
 
-反过来解出 $`f`$ 和 $`g`$。第一式给 $`f=\alpha'/\alpha`$。第二式代入 $`f`$ 后，用商的求导法则 $`\big(\sigma^2/\alpha^2\big)'=\big((\sigma^2)'-2(\alpha'/\alpha)\sigma^2\big)/\alpha^2`$ 整理成
+反过来解出 $`f`$ 和 $`g`$。第一式给 $`f=\alpha'/\alpha`$。第二式移项并代入 $`f`$：$`g^2=(\sigma^2)'-2(\alpha'/\alpha)\sigma^2`$。右边正好是商的求导法则 $`\big(\sigma^2/\alpha^2\big)'=\big((\sigma^2)'-2(\alpha'/\alpha)\sigma^2\big)/\alpha^2`$ 的分子，所以
 
 ```math
 \boxed{\,f(u)=\frac{\alpha'(u)}{\alpha(u)},\qquad g(u)^2=\alpha(u)^2\,\frac{d}{du}\!\left(\frac{\sigma(u)^2}{\alpha(u)^2}\right)\,}
@@ -261,7 +261,7 @@ $`\bar x_u`$ 是一条 VE 路径，噪声标准差是 $`\bar\sigma=\sigma/\alpha
 S(u)=\frac{\alpha(u)^2}{\sigma(u)^2}.
 ```
 
-上图右把两种 SDE 画在同一个坐标上：它们都只是一条单调下降的 $`\log S(u)`$ 曲线，区别在曲线的形状和端点，以及网络看到的输入尺度。§8 会看到似然目标只依赖这条曲线的两个端点；输入尺度、曲线形状怎样影响训练是 [08 章](08-parameterization-weighting.md)的主题。
+全书把对数信噪比记作 $`\ell(u)=\log S(u)`$。上图右把两种 SDE 画在同一个坐标上：它们都只是一条单调下降的 $`\ell(u)`$ 曲线，区别在曲线的形状和端点，以及网络看到的输入尺度。§8 会看到似然目标只依赖这条曲线的两个端点；输入尺度、曲线形状怎样影响训练是 [08 章](08-parameterization-weighting.md)的主题。
 
 Score SDE 论文还提出了 sub-VP SDE（漂移与 VP 相同，扩散系数更小，方差处处不超过 VP），在似然上略好；它是同一族里的另一组系数，本章不展开。
 
@@ -309,7 +309,7 @@ p_{u+\Delta u}(x)=\mathbb E_z\big[p_u(x-g\sqrt{\Delta u}\,z)\big]
 先固定 $`x_u`$，对新噪声 $`z`$ 取期望（$`z`$ 与 $`x_u`$ 独立，$`\mathbb E[z]=0`$，$`\mathbb E[zz^\top]=I`$）：
 
 - 一阶项：$`\mathbb E[\delta]=f\,\Delta u`$。
-- 二阶项：$`\mathbb E[\delta\delta^\top]=g^2\Delta u\,I+ff^\top\Delta u^2`$，交叉项含 $`\mathbb E[z]=0`$ 而消失。所以 $`\mathbb E[\delta^\top\nabla^2\varphi\,\delta]=g^2\Delta u\,\mathrm{tr}(\nabla^2\varphi)+O(\Delta u^2)`$，其中 $`\mathrm{tr}(\nabla^2\varphi)=\sum_i\partial_i^2\varphi`$ 是 Laplace 算子，下面记作 $`\nabla^2\varphi`$。
+- 二阶项：$`\mathbb E[\delta\delta^\top]=g^2\Delta u\,I+ff^\top\Delta u^2`$，交叉项含 $`\mathbb E[z]=0`$ 而消失。二次型按分量写是 $`\delta^\top\nabla^2\varphi\,\delta=\sum_{ij}\partial_i\partial_j\varphi\;\delta_i\delta_j`$，取期望后 $`\mathbb E[\delta_i\delta_j]`$ 只在 $`i=j`$ 时留下 $`g^2\Delta u`$，所以 $`\mathbb E[\delta^\top\nabla^2\varphi\,\delta]=g^2\Delta u\,\mathrm{tr}(\nabla^2\varphi)+O(\Delta u^2)`$，其中 $`\mathrm{tr}(\nabla^2\varphi)=\sum_i\partial_i^2\varphi`$ 是 Laplace 算子，下面记作 $`\nabla^2\varphi`$。
 - 余项：$`\lVert\delta\rVert^3`$ 的量级是 $`\Delta u^{3/2}`$。
 
 再对 $`x_u\sim p_u`$ 取期望：
@@ -361,7 +361,7 @@ p_{u+\Delta u}(x)=\mathbb E_z\big[p_u(x-g\sqrt{\Delta u}\,z)\big]
 \partial_up_u=-\nabla\cdot\Big(p_u\,\underbrace{\big[f(x,u)-\tfrac12g(u)^2\,\nabla_x\log p_u(x)\big]}_{=:\ \tilde v(x,u)}\Big).
 ```
 
-这是一个以 $`\tilde v`$ 为速度场的连续性方程。由 §4.2 末尾，连续性方程正是 ODE 的密度演化方程。所以考虑
+这是一个以 $`\tilde v`$ 为速度场的连续性方程。$`\tilde v`$ 沿扩散时间 $`u`$（从数据指向噪声）；[07 章](07-flow-matching.md)的边缘速度 $`v_t`$ 沿流时间 $`t=1-u`$，两者是同一个场的两个方向：$`v_t(x)=-\tilde v(x,1-t)`$。由 §4.2 末尾，连续性方程正是 ODE 的密度演化方程。所以考虑
 
 ```math
 \boxed{\,\frac{dx}{du}=f(x,u)-\tfrac12\,g(u)^2\,\nabla_x\log p_u(x)\,}\qquad\text{（概率流 ODE，probability flow ODE）}
@@ -600,12 +600,12 @@ print(np.round(log_p0, 3), np.round(exact, 3))
 \sigma_Q^2=\frac{\sigma_r^2\,\sigma_{u\mid r}^2}{\sigma_u^2}.
 ```
 
-**模型与 KL。** 和 DDPM 一样，模型的反向一步取成后验，但把未知的 $`x_0`$ 换成网络的估计 $`\hat x_\theta(x_u,u)`$：$`p_\theta(x_r\mid x_u)=q(x_r\mid x_u,x_0=\hat x_\theta)`$。两个高斯方差相同，KL 只剩均值差（两个同方差高斯的 KL 是 $`\Vert\mu_1-\mu_2\Vert^2/(2\sigma^2)`$）。均值只在 $`x_0`$ 那一项上不同：
+**模型与 KL。** 和 DDPM 一样，模型的反向一步取成后验，但把未知的 $`x_0`$ 换成数据预测网络的输出 $`x_\theta(x_u,u)`$：$`p_\theta(x_r\mid x_u)=q(x_r\mid x_u,x_0=x_\theta)`$。两个高斯方差相同，KL 只剩均值差（两个同方差高斯的 KL 是 $`\Vert\mu_1-\mu_2\Vert^2/(2\sigma^2)`$）。均值只在 $`x_0`$ 那一项上不同：
 
 ```math
 D_{\mathrm{KL}}\big(q(x_r\mid x_u,x_0)\,\Vert\,p_\theta(x_r\mid x_u)\big)
-=\frac{1}{2\sigma_Q^2}\left(\sigma_Q^2\,\frac{\alpha_r}{\sigma_r^2}\right)^{2}\big\Vert x_0-\hat x_\theta\big\Vert_2^2
-=\frac{\sigma_Q^2\,\alpha_r^2}{2\,\sigma_r^4}\,\big\Vert x_0-\hat x_\theta\big\Vert_2^2 .
+=\frac{1}{2\sigma_Q^2}\left(\sigma_Q^2\,\frac{\alpha_r}{\sigma_r^2}\right)^{2}\big\Vert x_0-x_\theta\big\Vert_2^2
+=\frac{\sigma_Q^2\,\alpha_r^2}{2\,\sigma_r^4}\,\big\Vert x_0-x_\theta\big\Vert_2^2 .
 ```
 
 代入 $`\sigma_Q^2`$ 化简系数，用 $`S=\alpha^2/\sigma^2`$：
@@ -620,7 +620,7 @@ D_{\mathrm{KL}}\big(q(x_r\mid x_u,x_0)\,\Vert\,p_\theta(x_r\mid x_u)\big)
 所以
 
 ```math
-\boxed{\,D_{\mathrm{KL}}\big(q(x_r\mid x_u,x_0)\,\Vert\,p_\theta(x_r\mid x_u)\big)=\tfrac12\big(S(r)-S(u)\big)\,\big\Vert x_0-\hat x_\theta(x_u,u)\big\Vert_2^2\,}
+\boxed{\,D_{\mathrm{KL}}\big(q(x_r\mid x_u,x_0)\,\Vert\,p_\theta(x_r\mid x_u)\big)=\tfrac12\big(S(r)-S(u)\big)\,\big\Vert x_0-x_\theta(x_u,u)\big\Vert_2^2\,}
 ```
 
 **直觉：** 从 $`u`$ 退一步到 $`r`$，信噪比提高了 $`S(r)-S(u)`$。这一步的代价是“提高了多少信噪比”乘“此刻去噪去得多不准”。$`\alpha`$ 和 $`\sigma`$ 各自的取值不出现，只出现它们的比值。
@@ -630,24 +630,24 @@ D_{\mathrm{KL}}\big(q(x_r\mid x_u,x_0)\,\Vert\,p_\theta(x_r\mid x_u)\big)
 $`T`$ 步的扩散损失是各步 KL 对 $`x_u\sim q(x_u\mid x_0)`$ 的期望之和，$`u_i=i/T`$：
 
 ```math
-\mathcal L_T(x_0)=\tfrac12\sum_{i=1}^{T}\big(S(u_{i-1})-S(u_i)\big)\;\mathbb E_\epsilon\big\Vert x_0-\hat x_\theta(x_{u_i},u_i)\big\Vert_2^2 .
+\mathcal L_T(x_0)=\tfrac12\sum_{i=1}^{T}\big(S(u_{i-1})-S(u_i)\big)\;\mathbb E_\epsilon\big\Vert x_0-x_\theta(x_{u_i},u_i)\big\Vert_2^2 .
 ```
 
 $`T\to\infty`$ 时 $`S(u_{i-1})-S(u_i)=-S'(u_i)\,\Delta u+O(\Delta u^2)`$，求和变成 Riemann 积分：
 
 ```math
-\mathcal L_\infty(x_0)=-\tfrac12\int_0^1S'(u)\;\mathbb E_\epsilon\big\Vert x_0-\hat x_\theta(x_u,u)\big\Vert_2^2\;du .
+\mathcal L_\infty(x_0)=-\tfrac12\int_0^1S'(u)\;\mathbb E_\epsilon\big\Vert x_0-x_\theta(x_u,u)\big\Vert_2^2\;du .
 ```
 
 $`S`$ 单调下降，$`S'\lt 0`$，损失为正。VDM 还证明步数越多这一项越小，连续时间给出最紧的界。
 
-**换元到 SNR。** $`S(u)`$ 单调，可以用 $`v=S(u)`$ 作为积分变量，$`dv=S'(u)\,du`$。$`u`$ 从 0 到 1 时 $`v`$ 从 $`S_{\max}=S(0)`$ 降到 $`S_{\min}=S(1)`$，负号用来交换上下限：
+**换元到 SNR。** $`S(u)`$ 单调，可以直接用信噪比的值 $`S`$ 作为积分变量，$`dS=S'(u)\,du`$。$`u`$ 从 0 到 1 时 $`S`$ 从 $`S_{\max}=S(0)`$ 降到 $`S_{\min}=S(1)`$，负号用来交换上下限：
 
 ```math
-\boxed{\,\mathcal L_\infty(x_0)=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E_\epsilon\big\Vert x_0-\tilde x_\theta(x_v,v)\big\Vert_2^2\;dv\,}
+\boxed{\,\mathcal L_\infty(x_0)=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E_\epsilon\big\Vert x_0-x_\theta(x_S;S)\big\Vert_2^2\;dS\,}
 ```
 
-这里 $`\tilde x_\theta(\cdot,v)`$ 是把去噪网络改用 SNR 值 $`v`$ 作时间标签。被积函数只依赖 $`v`$：由 §3.3，SNR 为 $`v`$ 的带噪样本在缩放后总是 $`x_0+\epsilon/\sqrt v`$，不管它出现在哪条日程的哪个时刻。
+这里 $`x_S`$ 是信噪比为 $`S`$ 的带噪样本，$`x_\theta(\cdot\,;S)`$ 是同一个去噪网络改用 SNR 值作时间标签。被积函数只依赖 $`S`$：由 §3.3，信噪比为 $`S`$ 的带噪样本缩放后总是 $`x_0+\epsilon/\sqrt S`$，不管它出现在哪条日程的哪个时刻。
 
 **结论：** 日程 $`S(u)`$ 在两个端点之间的形状从积分里消失了。两条端点 SNR 相同的日程（比如一条 VP、一条 VE）给出相同的扩散损失；ELBO 的另外两项，先验项和重建项，分别只依赖 $`S_{\min}`$ 和 $`S_{\max}`$。**连续时间 ELBO 只依赖端点的 SNR。**
 
@@ -655,7 +655,7 @@ $`S`$ 单调下降，$`S'\lt 0`$，损失为正。VDM 还证明步数越多这�
 
 ![左：三条 log SNR 日程，端点都是 10 和 -10，形状分别是直线、线性 β 的 VP 形状和 cosine 形状。右：单位高斯数据配最优去噪器时，扩散损失从 0 累积到 u 的曲线；三条曲线途中不同，在 u=1 都到达 5.000 nat](../assets/book06-snr-invariance.png)
 
-数值验证：数据取一维 $`\mathcal N(0,1)`$，此时 SNR 为 $`v`$ 的最优去噪误差是 $`\mathbb E\Vert x_0-\hat x\Vert^2=1/(1+v)`$（练习 5），按时间积分 $`-\tfrac12S'(u)\cdot\mathbb E\Vert x_0-\hat x\Vert^2`$：
+数值验证：数据取一维 $`\mathcal N(0,1)`$，此时信噪比为 $`S`$ 的最优去噪器 $`\hat x_0=\mathbb E[x_0\mid x_u]`$ 的误差是 $`\mathbb E\Vert x_0-\hat x_0\Vert^2=1/(1+S)`$（练习 5），按时间积分 $`-\tfrac12S'(u)\cdot\mathbb E\Vert x_0-\hat x_0\Vert^2`$：
 
 ```python
 import numpy as np
@@ -664,8 +664,8 @@ for name, log_S in (("线性 log SNR", 10 - 20 * u),
                     ("先慢后快", 10 - 20 * u**3),
                     ("中间放慢", 10 - 20 * (u - 0.15 * np.sin(2 * np.pi * u)))):
     S = np.exp(log_S)                              # S(u)，端点都是 e^{10} 与 e^{-10}
-    mse = 1 / (1 + S)                              # 最优去噪误差 E‖x0 - x̂‖²
-    integrand = -0.5 * np.gradient(S, u) * mse     # -½ S'(u) · E‖x0 - x̂‖²
+    mse = 1 / (1 + S)                              # 最优去噪误差 E‖x0 - x̂0‖²
+    integrand = -0.5 * np.gradient(S, u) * mse     # -½ S'(u) · E‖x0 - x̂0‖²
     print(name, round(float(np.sum(0.5 * (integrand[1:] + integrand[:-1]) * np.diff(u))), 4))
 ```
 
@@ -679,35 +679,35 @@ for name, log_S in (("线性 log SNR", 10 - 20 * u),
 
 ### 8.3 加权：其他训练目标与 ELBO 的关系
 
-**ε 形式。** 由 $`x_u=\alpha x_0+\sigma\epsilon`$ 与 $`\hat x_\theta=(x_u-\sigma\epsilon_\theta)/\alpha`$，有 $`x_0-\hat x_\theta=-(\sigma/\alpha)(\epsilon-\epsilon_\theta)`$，即 $`\Vert x_0-\hat x_\theta\Vert^2=\Vert\epsilon-\epsilon_\theta\Vert^2/S`$。代入时间形式：
+**ε 形式。** 由 $`x_u=\alpha x_0+\sigma\epsilon`$ 与 $`x_\theta=(x_u-\sigma\epsilon_\theta)/\alpha`$，有 $`x_0-x_\theta=-(\sigma/\alpha)(\epsilon-\epsilon_\theta)`$，即 $`\Vert x_0-x_\theta\Vert^2=\Vert\epsilon-\epsilon_\theta\Vert^2/S`$。代入时间形式：
 
 ```math
 \mathcal L_\infty(x_0)=-\tfrac12\int_0^1\frac{S'(u)}{S(u)}\;\mathbb E_\epsilon\Vert\epsilon-\epsilon_\theta\Vert_2^2\;du
-=\tfrac12\int_0^1\Big(-\frac{d\log S}{du}\Big)\;\mathbb E_\epsilon\Vert\epsilon-\epsilon_\theta\Vert_2^2\;du .
+=\tfrac12\int_0^1\Big(-\frac{d\ell}{du}\Big)\;\mathbb E_\epsilon\Vert\epsilon-\epsilon_\theta\Vert_2^2\;du ,\qquad \ell=\log S .
 ```
 
 **ELBO 就是 $`\lambda=g^2`$ 的 score matching。** §7 的目标里，$`\lambda(u)\Vert s_\theta+\epsilon/\sigma\Vert^2=(\lambda/\sigma^2)\Vert\epsilon-\epsilon_\theta\Vert^2`$。取 $`\lambda=g^2`$ 并用 §2.3 的 $`g^2=\alpha^2(\sigma^2/\alpha^2)'`$：
 
 ```math
-\frac{g^2}{\sigma^2}=\frac{\alpha^2}{\sigma^2}\cdot\frac{d}{du}\Big(\frac{1}{S}\Big)=S\cdot\Big(-\frac{S'}{S^2}\Big)=-\frac{d\log S}{du}.
+\frac{g^2}{\sigma^2}=\frac{\alpha^2}{\sigma^2}\cdot\frac{d}{du}\Big(\frac{1}{S}\Big)=S\cdot\Big(-\frac{S'}{S^2}\Big)=-\frac{S'}{S}=-\frac{d\ell}{du}.
 ```
 
-与上式的权重相同（差常数 $`\tfrac12`$）。所以 VDM 的连续时间 ELBO 与 score SDE 框架里 $`\lambda(u)=g(u)^2`$ 的去噪 score matching 是同一个目标；这个加权叫 likelihood weighting。
+与上式的权重相同（差常数 $`\tfrac12`$）。所以 VDM 的连续时间 ELBO 与 score SDE 框架里 $`\lambda(u)=g(u)^2`$ 的去噪 score matching 是同一个目标；这个加权叫 likelihood weighting（似然加权）。
 
-**一般加权。** 在 SNR 积分里插入一个权重函数 $`w(v)`$：
+**一般加权。** 在 SNR 积分里插入一个权重函数 $`w(S)`$：
 
 ```math
-\mathcal L_w(x_0)=\tfrac12\int_{S_{\min}}^{S_{\max}}w(v)\;\mathbb E_\epsilon\big\Vert x_0-\tilde x_\theta(x_v,v)\big\Vert_2^2\;dv .
+\mathcal L_w(x_0)=\tfrac12\int_{S_{\min}}^{S_{\max}}w(S)\;\mathbb E_\epsilon\big\Vert x_0-x_\theta(x_S;S)\big\Vert_2^2\;dS .
 ```
 
-$`w\equiv1`$ 是 ELBO。DDPM 的简化损失 $`\mathbb E_u\Vert\epsilon-\epsilon_\theta\Vert^2`$ 对应 ε 形式里把权重 $`-\tfrac{d\log S}{du}`$ 换成常数，即 $`w(v)\propto1/\big(-\tfrac{d\log S}{du}\big)`$，在 $`u=u(v)`$ 处取值。这个权重依赖日程的形状。所以：
+$`w\equiv1`$ 是 ELBO。DDPM 的简化损失 $`\mathbb E_u\Vert\epsilon-\epsilon_\theta\Vert^2`$ 对应 ε 形式里把权重 $`-\tfrac{d\ell}{du}`$ 换成常数，即 $`w(S)\propto1/\big(-\tfrac{d\ell}{du}\big)`$，在信噪比等于 $`S`$ 的那个时刻 $`u`$ 取值。这个权重依赖日程的形状。所以：
 
 - 用 ELBO 加权训练时，日程形状只影响估计方差；
 - 用简化损失训练时，换日程等于换了对各噪声水平的加权，结果会变。
 
 简化损失相对 ELBO 压低了高 SNR（低噪声）水平的权重，这在感知质量上更好、在似然上更差。VDM 走另一头：用 ELBO 加权、把日程端点也当作可学参数、用方差最小化选日程形状，在 CIFAR-10 上报告 2.65 bits/dim。各种加权和时间步采样的系统比较见 [08 章](08-parameterization-weighting.md)。
 
-**推导起点：** 高斯后验的精度相加 → 一步 KL 等于 $`\tfrac12(S(r)-S(u))\Vert x_0-\hat x\Vert^2`$ → Riemann 和 → 换元 $`v=S(u)`$。
+**推导起点：** 高斯后验的精度相加 → 一步 KL 等于 $`\tfrac12(S(r)-S(u))\Vert x_0-x_\theta\Vert^2`$ → Riemann 和 → 以 $`S`$ 为积分变量换元。
 
 ## 9. 小结：统一之后的地图
 
@@ -745,7 +745,7 @@ $`w\equiv1`$ 是 ELBO。DDPM 的简化损失 $`\mathbb E_u\Vert\epsilon-\epsilon
 
 - 面对的问题：扩散模型的似然落后于自回归模型；ELBO 与噪声日程到底是什么关系。
 - 关键想法：用 SNR 重写 ELBO；连续时间下扩散损失只依赖端点 SNR；日程的端点可学，形状用来降低估计方差。
-- 关键公式：$`\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E\Vert x_0-\tilde x_\theta\Vert^2dv`$（§8.2）及其加权版本（§8.3）。
+- 关键公式：$`\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E\Vert x_0-x_\theta\Vert^2dS`$（§8.2）及其加权版本（§8.3）。
 - 留下的问题：感知质量好的模型用的都不是 ELBO 加权，非均匀加权该怎样理解。Kingma & Gao 2023（[arXiv:2303.00848](https://arxiv.org/abs/2303.00848)，08 章必读）证明单调加权等价于带数据增广的 ELBO。
 
 **延伸（不在本章分级清单内）：** Song, Durkan, Murray & Ermon，Maximum Likelihood Training of Score-Based Diffusion Models，NeurIPS 2021（[arXiv:2101.09258](https://arxiv.org/abs/2101.09258)）从 SDE 一侧证明 $`\lambda=g^2`$ 的 score matching 损失是负对数似然的上界，与 §8.3 的结论一致。
@@ -785,9 +785,9 @@ $`w\equiv1`$ 是 ELBO。DDPM 的简化损失 $`\mathbb E_u\Vert\epsilon-\epsilon
 | $`\mathbf x`$，$`\mathbf z_t`$ | $`x_0`$，$`x_u`$ | 数据与带噪潜变量 |
 | $`\alpha_t,\sigma_t`$ | $`\alpha(u),\sigma(u)`$ | |
 | $`\mathrm{SNR}(t)`$ | $`S(u)`$ | |
-| $`\gamma_\eta(t)`$ | $`-\log S(u)`$ | 论文用单调网络参数化负 log SNR |
-| $`\hat{\mathbf x}_\theta(\mathbf z_t;t)`$ | $`\hat x_\theta(x_u,u)`$ | 去噪预测 |
-| $`v=\mathrm{SNR}(t)`$ | $`v=S(u)`$ | 换元变量 |
+| $`\gamma_\eta(t)`$ | $`-\ell(u)=-\log S(u)`$ | 论文用单调网络参数化负 log SNR |
+| $`\hat{\mathbf x}_\theta(\mathbf z_t;t)`$ | $`x_\theta(x_u,u)`$ | 数据预测网络 |
+| $`v=\mathrm{SNR}(t)`$ | 积分变量 $`S`$ | 换元变量；本书的 $`v`$ 留给速度 |
 
 阅读顺序：
 
@@ -821,7 +821,7 @@ $`f=\alpha'/\alpha=-1/(1-u)`$。
 
 <details><summary>提示与答案</summary>
 
-提示：写出沿生成方向 $`\tau`$ 的 ODE，解出方差。
+提示：写出沿生成方向 $`\tau=1-u`$ 的 ODE，解出方差。
 
 反向漂移沿 $`\tau`$ 是 $`-f+g^2\nabla\log p=x-2x=-x`$，删掉噪声后 $`dx/d\tau=-x`$，解为 $`x(\tau)=x(0)e^{-\tau}`$，方差按 $`e^{-2\tau}`$ 衰减。正确的分布应保持方差 1。
 
@@ -837,9 +837,9 @@ $`f=\alpha'/\alpha=-1/(1-u)`$。
 
 提示：回到 §2.1，看每步噪声的量级。
 
-噪声项写成了 $`g\,\Delta u\,z`$ 而不是 $`g\sqrt{\Delta u}\,z`$。每步噪声方差是 $`g^2\Delta u^2`$，$`N`$ 步累积约为 $`\Delta u\int g^2du`$，随步数增加趋于零。
+噪声项写成了 $`g\,\Delta u\,z`$ 而不是 $`g\sqrt{\Delta u}\,z`$。每步噪声方差是 $`g^2\Delta u^2=(g^2\Delta u)\,\Delta u`$，相当于把 $`g^2`$ 换成了 $`g^2\Delta u`$。§2.3 的方差方程 $`V'=2fV+g^2`$ 对 $`g^2`$ 是线性的，初值 $`V(0)=0`$，所以方差整体乘上 $`\Delta u`$：$`V(1)=\Delta u\,\sigma(1)^2`$。
 
-对 $`N=1000`$、$`\beta(u)=0.1+19.9u`$ 粗略估计：累积方差不超过 $`\Delta u\int_0^1\beta\,du\approx10^{-3}\times10=10^{-2}`$，再被漂移衰减，与现象相符。漂移把数据项压到接近 0，噪声又没加够，样本就塌缩在 0 附近。
+对 $`N=1000`$ 的 VP-SDE，$`\sigma(1)^2\approx1`$，$`V(1)\approx10^{-3}`$，与现象相符。漂移正确，数据项照常被压到 $`\alpha(1)x_0\approx0`$；噪声没加够，样本就塌缩在 0 附近。
 
 检查方法：把步数加倍，正确的实现结果不变，这个错误会让方差再减半。
 
@@ -865,19 +865,19 @@ $`p_u=\mathcal N(0,q)`$ 的 score 是 $`-x/q`$。反向 SDE 沿 $`\tau=1-u`$ 的
 
 </details>
 
-**练习 5（推导）：高斯数据的扩散损失。** 数据是一维 $`\mathcal N(0,1)`$。求 SNR 为 $`v`$ 时最优去噪器的均方误差，并算出 $`\mathcal L_\infty`$ 对数据的期望。它和日程形状有关吗？
+**练习 5（推导）：高斯数据的扩散损失。** 数据是一维 $`\mathcal N(0,1)`$。求信噪比为 $`S`$ 时最优去噪器的均方误差，并算出 $`\mathcal L_\infty`$ 对数据的期望。它和日程形状有关吗？
 
 <details><summary>提示与答案</summary>
 
-提示：用缩放后的观测 $`y=x_0+\epsilon/\sqrt v`$；联合高斯的条件方差公式。
+提示：用缩放后的观测 $`y=x_0+\epsilon/\sqrt S`$；联合高斯的条件方差公式。
 
-$`x_0`$ 与 $`y`$ 联合高斯，$`\mathrm{Var}(x_0)=1`$，$`\mathrm{Var}(y)=1+1/v`$，$`\mathrm{Cov}(x_0,y)=1`$。
+$`x_0`$ 与 $`y`$ 联合高斯，$`\mathrm{Var}(x_0)=1`$，$`\mathrm{Var}(y)=1+1/S`$，$`\mathrm{Cov}(x_0,y)=1`$。
 
-最优去噪器是条件均值，均方误差等于条件方差：$`1-\dfrac{1}{1+1/v}=\dfrac{1}{1+v}`$。
+最优去噪器是条件均值，均方误差等于条件方差 $`\mathrm{Var}(x_0)-\mathrm{Cov}(x_0,y)^2/\mathrm{Var}(y)`$：$`1-\dfrac{1}{1+1/S}=\dfrac{1}{1+S}`$。
 
-代入 SNR 积分：$`\mathbb E\,\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\dfrac{dv}{1+v}=\tfrac12\ln\dfrac{1+S_{\max}}{1+S_{\min}}`$。
+代入 SNR 积分：$`\mathbb E\,\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\dfrac{dS}{1+S}=\tfrac12\ln\dfrac{1+S_{\max}}{1+S_{\min}}`$。
 
-结果只含两个端点。$`S_{\max}=e^{10}`$、$`S_{\min}=e^{-10}`$ 时约为 5.0000 nat，与 §8.2 的数值一致。$`S_{\max}\to\infty`$ 时这一项按 $`\tfrac12\ln S_{\max}`$ 发散，ELBO 的重建项以相反的符号发散，两者之和有限。
+结果只含两个端点。$`S_{\max}=e^{10}`$、$`S_{\min}=e^{-10}`$ 时 $`\tfrac{1+e^{10}}{1+e^{-10}}=e^{10}`$，结果恰为 5 nat，与 §8.2 的数值一致。$`S_{\max}\to\infty`$ 时这一项按 $`\tfrac12\ln S_{\max}`$ 发散，ELBO 的重建项以相反的符号发散，两者之和有限。
 
 </details>
 
@@ -895,8 +895,8 @@ $`x_0`$ 与 $`y`$ 联合高斯，$`\mathrm{Var}(x_0)=1`$，$`\mathrm{Var}(y)=1+1
 | $`\nabla^2p=\nabla\cdot(p\,\nabla\log p)`$ | 概率流 ODE $`\tfrac{dx}{du}=f-\tfrac12g^2\nabla\log p_u`$，边缘与 SDE 相同 |
 | 反向时间 $`\tau=1-u`$，$`-\tfrac12=+\tfrac12-1`$ | 反向 SDE 漂移 $`f-g^2\nabla\log p_u`$；等于概率流 ODE 加 Langevin |
 | 连续性方程展开 + 沿轨迹全导数 | $`\log p_0(x_0)=\log p_1(x_1)+\int_0^1\nabla\cdot\tilde v\,du`$ |
-| 高斯后验精度相加，同方差高斯的 KL | 一步 KL $`=\tfrac12(S(r)-S(u))\Vert x_0-\hat x_\theta\Vert^2`$ |
-| Riemann 和，换元 $`v=S(u)`$ | $`\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E\Vert x_0-\tilde x_\theta\Vert^2dv`$，只依赖端点；$`\lambda=g^2`$ 即 ELBO |
+| 高斯后验精度相加，同方差高斯的 KL | 一步 KL $`=\tfrac12(S(r)-S(u))\Vert x_0-x_\theta\Vert^2`$ |
+| Riemann 和，以 $`S`$ 为积分变量换元 | $`\mathcal L_\infty=\tfrac12\int_{S_{\min}}^{S_{\max}}\mathbb E\Vert x_0-x_\theta\Vert^2dS`$，只依赖端点；$`\lambda=g^2`$ 即 ELBO |
 
 ## 一段话总结
 

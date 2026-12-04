@@ -141,7 +141,7 @@ def main():
             within.append(d["fraction_within_3sigma"])
             energy.append(d["energy_distance_v_statistic"])
         results[name] = dict(xs=xs, within=within, energy=energy)
-        print(f"{name:7s} S={straight:.3f} E|z1-z0|^2={cost:.3f} within@NFE{NFES}="
+        print(f"{name:7s} Str={straight:.3f} E|z1-z0|^2={cost:.3f} within@NFE{NFES}="
               + " ".join(f"{w:.3f}" for w in within)
               + " energy=" + " ".join(f"{e:.4f}" for e in energy))
 
