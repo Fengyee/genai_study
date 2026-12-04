@@ -282,17 +282,17 @@ def attention_io(path):
     a = ax[1]
     n = np.logspace(2.5, 5, 200)
     d = 64
-    a.loglog(n, 4 * n**2 + 4 * n * d, color=C_E, lw=2.4, label="标准实现：$4N^2+4Nd$")
+    a.loglog(n, 4 * n**2 + 4 * n * d, color=C_E, lw=2.4, label="标准实现：$4N^2+4Nd_h$")
     for m, color in zip([1e4, 1e5, 1e6], [C_B, C_A, C_C]):
         bc = np.ceil(m / (4 * d))
         a.loglog(n, 2 * n * d + 3 * n * d * np.ceil(n / bc), color=color, lw=2,
                  label="分块：$M=10^{%d}$" % int(np.log10(m)))
         print("[fig5] d=64 M=%g: B_c=%d  ratio std/flash at N=4096: %.1f" % (
             m, bc, (4 * 4096**2 + 4 * 4096 * d) / (2 * 4096 * d + 3 * 4096 * d * np.ceil(4096 / bc))))
-    a.loglog(n, 4 * n * d, color=C_REF, ls="--", lw=1.5, label="下限：读写输入输出 $4Nd$")
+    a.loglog(n, 4 * n * d, color=C_REF, ls="--", lw=1.5, label="下限：读写输入输出 $4Nd_h$")
     a.set_xlabel("token 数 $N$")
     a.set_ylabel("HBM 读写的元素个数")
-    a.set_title("HBM 访问量（头宽 $d=64$，计数模型）", fontsize=11)
+    a.set_title("HBM 访问量（头宽 $d_h=64$，计数模型）", fontsize=11)
     a.grid(alpha=0.3, which="both")
     a.legend(fontsize=9.5, loc="upper left")
 

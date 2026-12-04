@@ -45,7 +45,7 @@
 
 ![四幅图。前三幅是同一张低频合成图分别在 64、256、1024 边长下用相同的 α 与 σ 加噪，再平均池化到 64×64 的结果：64 边长的几乎是纯噪声，粗尺度 SNR 为 0.11；256 边长的能看出圆盘和明暗条纹，粗尺度 SNR 为 1.71；1024 边长的结构清晰，粗尺度 SNR 为 27.59。第四幅是双对数坐标下池化后 SNR 与池化前 SNR 之比随池化倍数 r 的变化：低频图像的曲线与参考线 r 的平方重合，从 1 升到约 1000；逐像素独立的纹理的曲线保持在 1](../assets/book13-snr-resolution.png)
 
-$`64^2`$ 的图里圆盘已被淹没；$`1024^2`$ 的图池化后结构一目了然，粗尺度上的 SNR 是 27.6，约为名义值的 $`16^2=256`$ 倍（实测 249，差的 3% 是池化抹掉的边缘高频）。一个去噪网络不需要显式池化，它的卷积和注意力自己会做这种平均。所以“$`u`$ 时刻全局结构是否还看得见”这件事，由粗尺度 SNR 决定，名义 SNR 说了不算。
+$`64^2`$ 的图里圆盘已被淹没；$`1024^2`$ 的图池化后结构一目了然，粗尺度上的 SNR 是 27.6，约为名义值的 $`16^2=256`$ 倍（实测 249：池化抹掉约 1% 的信号方差，其余是单次噪声实现的抽样误差）。一个去噪网络不需要显式池化，它的卷积和注意力自己会做这种平均。所以“$`u`$ 时刻全局结构是否还看得见”这件事，由粗尺度 SNR 决定，名义 SNR 说了不算。
 
 ### 1.2 推导：平均池化把噪声方差除以 $`r^2`$
 
@@ -124,7 +124,7 @@ simple diffusion（Hoogeboom et al., 2023）取 $`d_0=64`$ 和 cosine 日程 $`\
 
 平移量：$`d=128,256,512,1024`$ 时分别是 $`-1.39,-2.77,-4.16,-5.55`$。日程形状不变，整条曲线向噪声端下移（§2.3 图左）。在 VP 路径上由 $`\ell`$ 还原系数用 $`\alpha^2=\mathrm{sigmoid}(\ell)`$、$`\sigma^2=\mathrm{sigmoid}(-\ell)`$；等价地，$`\sigma_u/\alpha_u=r\tan(\pi u/2)`$，噪声与信号的幅度比整体乘 $`r`$。
 
-用像素总数写更通用：从 $`n`$ 个像素到 $`m`$ 个像素，$`r^2=m/n`$，平移量是 $`-\log(m/n)`$，这正是 [08 章 §6.5](08-parameterization-weighting.md#65-延伸分辨率越高日程越要向噪声端平移) 预告的式子。
+用像素总数写更通用：从 $`n_0`$ 个像素到 $`n`$ 个像素，$`r^2=n/n_0`$，平移量是 $`-\log(n/n_0)`$，这正是 [08 章 §6.5](08-parameterization-weighting.md#65-延伸分辨率越高日程越要向噪声端平移) 预告的式子。
 
 ### 2.2 推导：线性路径上的时间步平移（SD3）
 
@@ -139,10 +139,10 @@ r\,\frac{1-u'}{u'}=\frac{1-u}{u}\quad\Longleftrightarrow\quad \frac{u'}{1-u'}=r\
 右式说的是：**噪声与数据的幅度比 $`\sigma/\alpha=u/(1-u)`$ 乘以 $`r`$**。解出 $`u'`$：由 $`u'(1-u)=ru(1-u')`$ 得 $`u'(1-u+ru)=ru`$，
 
 ```math
-u'=\frac{r\,u}{1+(r-1)\,u},\qquad r=\sqrt{m/n}.
+u'=\frac{r\,u}{1+(r-1)\,u},\qquad r=\sqrt{n/n_0}.
 ```
 
-这就是 SD3（Esser et al., 2024）的 resolution-dependent timestep shift。SD3 论文的时间以 $`t=0`$ 为数据，和本书的扩散时间 $`u`$ 同向，公式逐字相同。换到本书的流时间 $`t=1-u`$（$`t=0`$ 是噪声）：
+这就是 SD3（Esser et al., 2024）的 resolution-dependent timestep shift（论文式 (23)，那里两种分辨率的像素数记作 $`n`$、$`m`$，平移系数 $`\sqrt{m/n}`$ 就是这里的 $`r`$）。SD3 论文的时间以 $`t=0`$ 为数据，和本书的扩散时间 $`u`$ 同向，公式逐字相同。换到本书的流时间 $`t=1-u`$（$`t=0`$ 是噪声）：
 
 ```math
 t'=1-u'=\frac{1-u}{1+(r-1)u}=\frac{t}{r-(r-1)\,t}.
@@ -156,7 +156,7 @@ t'=1-u'=\frac{1-u}{1+(r-1)u}=\frac{t}{r-(r-1)\,t}.
 | $`\mathrm{logit}(u)=\log\frac{u}{1-u}`$ | $`\mathrm{logit}(u')=\mathrm{logit}(u)+\log r`$ | 平移可叠加：先 $`r_1`$ 后 $`r_2`$ 等于 $`r_1r_2`$ |
 | $`u`$ | $`u'=ru/(1+(r-1)u)`$ | 实现：调度器里的 `shift` 参数 |
 
-SD3 原文的推导用的是常数图像：$`n`$ 个像素都等于 $`c`$，由 $`x_u`$ 估计 $`c`$ 的标准误差是 $`\frac{u}{1-u}\sqrt{1/n}`$，令两种分辨率下的标准误差相等。这是 §1.2 把池化范围取成整张图的特例，结论相同。
+SD3 原文的推导用的是常数图像：$`n`$ 个像素都等于 $`c`$，$`x_u=(1-u)c\mathbf 1+u\epsilon`$。对 $`n`$ 个像素取平均再除以 $`1-u`$ 得到 $`c`$ 的估计，噪声均值的标准差是 $`u/\sqrt n`$，所以估计的标准误差是 $`\frac{u}{1-u}\sqrt{1/n}`$；令两种分辨率下的标准误差相等，就得到上面的 $`u'`$。这是 §1.2 把池化范围取成整张图的特例，结论相同。
 
 ### 2.3 平移同时作用于训练分布和采样网格
 
@@ -198,15 +198,15 @@ print(logit.mean(), logit.std())                   # 1.099 = log 3，1.00
 
 **平移多少。** 公式给出 $`r=\sqrt{m/n}`$，前提是多出来的像素全是冗余（低频内容）。实际取值由实验确定，通常不超过理论值：
 
-- simple diffusion 在 $`256^2`$、$`512^2`$ 的 ImageNet 上比较不同基准分辨率，推荐以 64 为基准的平移（论文 §5.1）；它还给出一个把两条平移曲线按时间线性插值的变体（式 (6)）。
-- SD3（2024）在 $`1024^2`$ 上用人评比较不同平移系数，训练和采样都取 3.0；系数超过 1.5 之后偏好明显提高，更大的值之间差别不大（论文 §5.3.2）。若以 $`256^2`$ 为基准，理论值是 4。
-- FLUX 一类模型（2024，diffusers 实现的默认配置）让平移系数随 token 数变化：$`r=e^{\mu}`$，$`\mu`$ 在 256 个 token 时取 0.5、4096 个 token 时取 1.15，中间线性插值，对应 $`r`$ 从 1.65 到 3.16。代码里的写法 $`u'=e^\mu/(e^\mu+1/u-1)`$ 与 §2.2 的公式相同。
+- simple diffusion（2023）在 ImageNet $`128^2`$、$`256^2`$ 上比较基准分辨率（论文 §5.1 表 2）。$`256^2`$ 的 FID（训练集参考）：不平移 7.65，以 128、64、32 为基准分别是 5.05、3.94、3.76。平移越多越好，64 与 32 接近；论文以 64 在训练早期略好为由推荐 64，$`512^2`$ 的模型直接沿用。它还给出一个把两条平移曲线按时间线性插值的变体（式 (6)）。
+- SD3（2024）在 $`1024^2`$ 上用人评比较不同平移系数，训练和采样都取 3.0；系数超过 1.5 之后偏好明显提高，更大的值之间差别不大（论文 §5.3.2）。论文没有写出基准像素数；它的低分辨率预训练在 $`256^2`$ 上，按这个基准代公式是 $`r=4`$。
+- FLUX 一类模型（2024，diffusers 实现的默认配置）让平移系数随 token 数变化：$`r=e^{\mu}`$，$`\mu`$ 在 256 个 token 时取 0.5、4096 个 token 时取 1.15，中间线性插值，对应 $`r`$ 从 1.65 到 3.16。代码里的写法 $`u'=e^\mu/(e^\mu+1/u-1)`$ 上下同乘 $`u`$ 就是 §2.2 的公式（$`r=e^\mu`$）。
 
 潜空间里相邻元素的相关性比像素弱（VAE 已去掉一部分冗余），可用的平均增益小于 $`r^2`$，这是经验值偏小的一个原因。
 
-**为什么不改网络输入的缩放。** Chen（2023）的做法是把输入写成 $`x_u=\sqrt{\gamma_u}\,b\,x_0+\sqrt{1-\gamma_u}\,\epsilon`$，$`b\lt 1`$ 缩小信号。SNR 变为 $`b^2\gamma_u/(1-\gamma_u)`$，等于把 $`\ell`$ 平移 $`2\log b`$，与本节是同一个操作（练习 1）。直接平移日程不改变输入的方差，更干净。
+**为什么不改网络输入的缩放。** Chen（2023）的做法是把输入写成 $`x_u=\sqrt{\gamma_u}\,b\,x_0+\sqrt{1-\gamma_u}\,\epsilon`$，$`b\lt 1`$ 缩小信号（论文在 $`256^2`$ 取 0.5，$`1024^2`$ 取 0.1）。SNR 变为 $`b^2\gamma_u/(1-\gamma_u)`$，等于把 $`\ell`$ 平移 $`2\log b`$，与本节是同一个操作（练习 1）。缩放后 $`x_u`$ 的方差不再是 1，Chen 在送入网络前再除以标准差；直接平移日程没有这一步。
 
-**不平移会怎样。** 训练样本集中在全局结构已经确定的噪声水平上，网络主要学到“给定布局补细节”。采样时，决定布局的只有开头极少几步，生成的图局部质感好而整体构图差、物体重复或残缺。simple diffusion 把日程平移列为高分辨率像素扩散的第一项改动。
+**不平移会怎样。** 训练样本集中在全局结构已经确定的噪声水平上，网络主要学到“给定布局补细节”。采样时，决定布局的只有开头极少几步，生成的图局部质感好而整体构图差、物体重复或残缺。simple diffusion 的摘要列出四项发现，第一项就是日程要随分辨率调整。
 
 **与零终端 SNR 的关系。** 平移把噪声端的 $`\ell`$ 也往下压，终端泄漏 $`S_TD`$（08 章 §6.3）随之减小。两个修正方向一致，来源相同：都是“对许多像素取平均后噪声被压低”。
 
@@ -311,7 +311,7 @@ CDM 在低分辨率级（$`32\to64`$）用高斯噪声增强，并区分两种�
 
 ### 3.6 设计取舍
 
-- **增强强度：** 太小，失配留着；太大，超分级丢掉基础模型的信息。Imagen 报告条件增强让超分级在大引导权重下仍然稳定，并把它列为生成高保真图像的关键部件。
+- **增强强度：** 太小，失配留着；太大，超分级丢掉基础模型的信息。Imagen 的两级超分都用条件增强，论文称它对生成高保真图像是关键的（§2.4）。
 - **级联对比潜空间扩散：** 两者都把“全局结构”放到低维空间里生成。区别在第二阶段：级联的超分是另一个扩散模型（多步、可生成细节），潜空间扩散的解码器是一次前向的确定性网络。潜空间路线的工程更简单，成为 2022 年之后的主流；级联在视频里仍然常见（[17 章](17-video-diffusion.md)的时间与空间超分）。
 - **级联对比端到端高分辨率模型：** 级联有多个模型、多套采样超参，误差逐级传递。§2 的日程平移和 §4 的多尺度联合，目标都是用一个模型取代级联。
 
@@ -321,7 +321,7 @@ CDM 在低分辨率级（$`32\to64`$）用高斯噪声增强，并区分两种�
 
 ### 4.1 推导：多尺度损失是按频带重新加权
 
-simple diffusion 在平移日程之外，还加了一个多尺度损失。记 $`e=\epsilon-\epsilon_\theta\in\mathbb R^{d\times d}`$ 为噪声预测误差，$`D^{s}`$ 为把 $`d\times d`$ 平均池化到 $`s\times s`$ 的算子（池化倍数 $`k=d/s`$）。分辨率 $`s`$ 上的损失是池化后误差的逐像素均方：
+simple diffusion 在平移日程之外，还加了一个多尺度损失（论文 §3.2，以 32 为最粗分辨率）。记 $`e=\epsilon-\epsilon_\theta\in\mathbb R^{d\times d}`$ 为噪声预测误差，$`D^{s}`$ 为把 $`d\times d`$ 平均池化到 $`s\times s`$ 的算子（池化倍数 $`k=d/s`$）。分辨率 $`s`$ 上的损失是池化后误差的逐像素均方：
 
 ```math
 L^{s\times s}=\frac{1}{s^2}\big\Vert D^{s}e\big\Vert^2,\qquad \tilde L=\sum_{s\in\{32,64,\ldots,d\}}\frac{1}{s}\,L^{s\times s}.
@@ -349,7 +349,7 @@ L^{s\times s}=\frac{1}{s^2k^2}\Vert P_se\Vert^2=\frac{1}{d^2}\Vert P_se\Vert^2 .
 
 **读法：** 频带 $`b`$ 的权重是所有不低于 $`b`$ 的分辨率的权重之和。最粗的频带出现在每一项里，权重最大。$`d=256`$ 时，四个频带（32 及以下、64、128、256）的权重是 $`\frac{15}{256}:\frac{7}{256}:\frac{3}{256}:\frac{1}{256}=15:7:3:1`$。普通的 $`\epsilon`$ 损失对各频带等权（只有 $`s=d`$ 一项）。
 
-这是 08 章“损失权重”旋钮的空间频率版本：08 章按噪声水平加权，这里按频带加权。两者相关：低频误差主要出现在高噪声水平，所以多尺度损失的效果与“把权重移向高噪声”部分重叠。它与日程平移是两个可以叠加的旋钮，论文 §5.1 分别给出了消融。
+这是 08 章“损失权重”旋钮的空间频率版本：08 章按噪声水平加权，这里按频带加权。两者相关：低频误差主要出现在高噪声水平，所以多尺度损失的效果与“把权重移向高噪声”部分重叠。它与日程平移是两个可以叠加的旋钮，论文 §5.1 分别给出了消融：多尺度损失在 $`512^2`$ 上把 FID 从 4.85 降到 4.30，在 $`256^2`$ 上没有帮助（3.76 变为 4.00，表 6）。分辨率越高，$`\epsilon`$ 损失里低频占的份额越小，重新加权才越有用。
 
 ```python
 import numpy as np
@@ -378,7 +378,7 @@ z_u=\big[z_u^1,\ldots,z_u^R\big],\qquad z_u^r=\alpha_u^r\,D^r(x)+\sigma_u^r\,\ep
 三个设计与前面各节一一对应：
 
 - **各级日程按分辨率平移。** 由 §1.2，高分辨率流池化到低分辨率后的粗尺度 SNR 比名义值高；让高分辨率流的日程多平移一些，各级在同一 $`u`$ 上携带的粗尺度信息量才相当。
-- **嵌套 U-Net（NestedUNet）。** 低分辨率的 U-Net 整个嵌在高分辨率 U-Net 的中间层里，共享特征；注意力和大部分参数放在最内层的 $`64\times64`$。这与级联的算力分配相同：全局结构在低分辨率上算。
+- **嵌套 U-Net（NestedUNet）。** 低分辨率的 U-Net 整个嵌在高分辨率 U-Net 的中间层里，共享特征；大部分参数和计算放在最内层处理 $`64\times64`$ 的那个 U-Net 里，自注意力集中在它内部 $`16\times16`$ 的特征图上。这与级联的算力分配相同：全局结构在低分辨率上算。
 - **联合去噪没有曝光偏差。** 各级在每个时间步同时去噪，高分辨率流看到的始终是同一时刻的带噪低分辨率流，训练与采样时一致。这对应 §3 的问题：级联在阶段之间传递干净样本，MDM 在每一步交换带噪状态。
 
 训练按分辨率渐进：先只训最低分辨率，再逐级加入更高的分辨率（progressive training）。MDM 用这套做法在像素空间训练到 $`1024^2`$ 的单一模型（2023）。
@@ -392,7 +392,7 @@ z_u=\big[z_u^1,\ldots,z_u^R\big],\qquad z_u^r=\alpha_u^r\,D^r(x)+\sigma_u^r\,\ep
 | 阶段间失配 | 有，靠条件增强缓解 | 解码器不引入采样失配，重建误差是上限 | 无 | 无 |
 | 高分辨率算力 | 超分级以卷积为主 | 解码器一次前向 | 靠网络设计（见下） | 外层只放少量参数 |
 
-simple diffusion 的网络设计是这张表最后一行的例子：输入先下采样（或做小波变换）到低分辨率再进主干，注意力和大部分计算放在最粗的特征图上，高分辨率特征图上几乎不放计算（论文 §3.3、§3.5）。这和“patch 化后在 token 上算”（12 章）是同一个想法。
+simple diffusion 的网络设计是这张表最后一行的例子：网络第一步就把输入下采样（小波变换或带步长的卷积），最后一步再上采样，避开最高分辨率的特征图；加大模型时只加 $`16\times16`$ 这一级的层数，U-ViT 变体在这一级换成一个大 Transformer（论文 §3.3、§3.5）。这和“patch 化后在 token 上算”（12 章）是同一个想法。
 
 **推导起点：** $`\Vert D^se\Vert^2=\Vert P_se\Vert^2/k^2`$；嵌套子空间的正交分解。
 
@@ -432,7 +432,7 @@ J_{u'}(p)=\frac{\sum_{i\ni p}\omega_i(p)\,y_i(p)}{\sum_{i\ni p}\omega_i(p)} .
 
 $`i\ni p`$ 表示覆盖位置 $`p`$ 的窗口，$`y_i(p)`$ 是窗口 $`i`$ 的结果在该位置的值。权重全取 1 时，**融合后的画布是覆盖每个像素的各窗口结果的算术平均**。只被一个窗口覆盖的像素直接取该窗口的结果。
 
-**融合步等价于什么。** DDIM 一步对去噪估计是线性的：$`y_i=a\,R_iJ_u+b\,\hat x_{0,i}`$，系数 $`a,b`$ 只依赖 $`(u,u')`$，对所有窗口相同（[09 章](09-samplers.md)）。把它代入平均：
+**融合步等价于什么。** DDIM 一步是 $`x_{u'}=\alpha_{u'}\hat x_0+\sigma_{u'}\hat\epsilon`$，其中 $`\hat\epsilon=(x_u-\alpha_u\hat x_0)/\sigma_u`$（[09 章](09-samplers.md)）。代入后它对当前状态和去噪估计都是线性的：$`y_i=a\,R_iJ_u+b\,\hat x_{0,i}`$，$`a=\sigma_{u'}/\sigma_u`$，$`b=\alpha_{u'}-\alpha_u\sigma_{u'}/\sigma_u`$，系数只依赖 $`(u,u')`$，对所有窗口相同。把它代入权重全为 1 的平均，并用 $`R_iJ_u`$ 在位置 $`p`$ 的值就是 $`J_u(p)`$：
 
 ```math
 J_{u'}(p)=a\,J_u(p)+b\cdot\frac{1}{\lvert\{i\ni p\}\rvert}\sum_{i\ni p}\hat x_{0,i}(p).
@@ -473,7 +473,7 @@ print(loss(J) < min(loss(J + 1e-3 * rng.standard_normal(L)) for _ in range(1000)
 ### 5.5 设计取舍
 
 - **适用条件：没有比窗口更大的结构。** 每个窗口的去噪器只看得到 $`w`$ 范围内的内容。全景风景、纹理、长条横幅没有超过窗口尺度的全局结构，分块融合效果好。把它用来生成 $`4\times`$ 边长的单个物体，会得到物体重复：每个窗口都想画一个完整的主体。要有全局结构，需要另给全局信息，例如先生成低分辨率图再分块细化（回到 §3 的级联思路，DemoFusion 一类方法）。
-- **重叠越多越平滑，也越贵。** MultiDiffusion 的全景设置是 $`64\times64`$ 的潜变量窗口、步长 8。$`64\times576`$ 的画布需要 $`(576-64)/8+1=65`$ 个窗口，而不重叠只要 9 个，每步计算量是 7 倍多。
+- **重叠越多越平滑，也越贵。** MultiDiffusion 的全景设置是 $`64\times64`$ 的潜变量窗口、步长 8（论文附录 B.1；$`512\times4608`$ 像素的全景见 §5.1）。$`64\times576`$ 的画布需要 $`(576-64)/8+1=65`$ 个窗口，而不重叠只要 9 个，每步计算量是 7 倍多。
 - **平均会抹平差异。** 重叠区域里各窗口的预测若分歧很大，平均值是一个谁也不满意的模糊结果。分歧在高噪声阶段最大，但那时的去噪估计本来就模糊；随着共享的画布状态收敛，分歧减小。
 - **权重的其他用法。** 把 $`\Omega_i`$ 取成区域掩码，各窗口换成“同一画布、不同文本提示”，同一个公式就给出按区域控制内容的生成（论文 §4.2）。
 
@@ -491,38 +491,40 @@ print(loss(J) < min(loss(J + 1e-3 * rng.standard_normal(L)) for _ in range(1000)
 N=\Big(\frac{H}{FP}\Big)^2 .
 ```
 
-一层 Transformer 的 FLOPs（一次乘加计 2）：注意力 $`F_{\mathrm{attn}}=4N^2d`$（$`QK^\top`$ 与 $`PV`$ 各 $`2N^2d`$），线性部分 $`F_{\mathrm{lin}}=24Nd^2`$（QKV 与输出投影 $`4d^2`$、4 倍宽 MLP $`8d^2`$，每个 token 乘 2）。两者之比
+一层 Transformer 的 FLOPs（一次乘加计 2）：注意力 $`F_{\mathrm{attn}}=4N^2d`$（分数矩阵 $`QK^\top`$ 与“权重矩阵乘 $`V`$”各 $`2N^2d`$），线性部分 $`F_{\mathrm{lin}}=24Nd^2`$（QKV 与输出投影 $`4d^2`$、4 倍宽 MLP $`8d^2`$，每个 token 乘 2）。这就是 [12 章 §5.2](12-architectures.md) 的 $`24Ld^2+4L^2d`$，那里 token 数记作 $`L`$。两者之比
 
 ```math
 \frac{F_{\mathrm{attn}}}{F_{\mathrm{lin}}}=\frac{N}{6d}.
 ```
 
-（理论分析，忽略归一化与 softmax；推导见[高效注意力实验章 §1](../chapters/11-efficient-attention.md)。）$`N\lt 6d`$ 时注意力不是主要矛盾。几个量级：
+（理论分析，忽略归一化与 softmax。）$`N\lt 6d`$ 时注意力不是主要矛盾。下表把几个模型的 $`N`$ 与 $`d`$ 代进这个通用块（softmax 注意力、4 倍宽 MLP）；各模型的实际块与它有出入（Sana 用线性注意力，Wan 的 MLP 宽 13824、约 2.7 倍，并带交叉注意力），表只用来看量级：
 
 | 设置 | $`N`$ | 宽度 $`d`$ | $`N/(6d)`$ | 注意力占一层 FLOPs |
 | --- | --- | --- | --- | --- |
-| $`1024^2`$，F32、P1（Sana） | 1024 | 1152 | 0.15 | 13% |
-| $`1024^2`$，F8、P2，加 512 个文本 token | 4608 | 3072 | 0.25 | 20% |
+| $`1024^2`$，F32、P1（Sana-0.6B 的宽度） | 1024 | 1152 | 0.15 | 13% |
+| $`1024^2`$，F8、P2，加 512 个文本 token（FLUX 的宽度） | 4608 | 3072 | 0.25 | 20% |
 | $`4096^2`$，F8、P2 | 65,536 | 3072 | 3.6 | 78% |
-| 视频：81 帧 $`720\times1280`$，时间压缩 4、空间 F8、P2 | 75,600 | 5120 | 2.5 | 71% |
+| 视频：81 帧 $`720\times1280`$，时间压缩 4、空间 F8、P2（Wan 14B 的宽度） | 75,600 | 5120 | 2.5 | 71% |
+
+视频一行的 token 数：时间上 $`1+80/4=21`$ 个潜帧，空间上 $`720/16\times1280/16=45\times80`$，$`21\times45\times80=75{,}600`$。
 
 除了 FLOPs 的 $`N^2`$，还有两个 $`N^2`$：显式存下 $`N\times N`$ 分数矩阵的**内存**，以及读写它的**访存量**。$`4096^2`$、F8P2 时，单个头的分数矩阵是 $`65536^2\approx4.3\times10^9`$ 个元素，fp16 下 8 GiB，16 个头 128 GiB（下图左）。高分辨率下先撞上的是这两个，FlashAttention 解决的正是它们。
 
-![三幅图。左图是 16 个头的 N 乘 N 分数矩阵以 fp16 存储所需的内存随图像边长的变化，双对数坐标：F8 潜空间 patch 2 在边长 1024 时 0.5 GiB、2048 时 8 GiB、4096 时 128 GiB，超过 80 GB 显存线；F32 patch 1 在 4096 时 8 GiB；F64 patch 1 在 4096 时 0.5 GiB。中图是头宽 64 时 HBM 读写元素个数随 token 数的变化：标准实现按 4 N 平方增长；分块实现在 SRAM 容量为一万个元素时与标准实现几乎重合，十万时低约 7 倍，一百万时低约 30 倍；虚线是只读写输入输出的下限 4Nd。右图是注意力占一层 FLOPs 的比例随 token 数的变化：宽度 1152、3072、5120 的 softmax 注意力曲线都是 S 形，在 token 数等于 6 倍宽度处过 0.5；线性注意力是一条约 0.14 的水平线；竖线标出 1024、4096 和 75600 三个 token 数](../assets/book13-attention-io.png)
+![三幅图。左图是 16 个头的 N 乘 N 分数矩阵以 fp16 存储所需的内存随图像边长的变化，双对数坐标：F8 潜空间 patch 2 在边长 1024 时 0.5 GiB、2048 时 8 GiB、4096 时 128 GiB，超过 80 GB 显存线；F32 patch 1 在 4096 时 8 GiB；F64 patch 1 在 4096 时 0.5 GiB。中图是头宽 64 时 HBM 读写元素个数随 token 数的变化：标准实现按 4 N 平方增长；分块实现在 SRAM 容量为一万个元素时与标准实现几乎重合，十万时低约 7 倍，一百万时低约 30 倍；虚线是只读写输入输出的下限 4Nd_h。右图是注意力占一层 FLOPs 的比例随 token 数的变化：宽度 1152、3072、5120 的 softmax 注意力曲线都是 S 形，在 token 数等于 6 倍宽度处过 0.5；线性注意力是一条约 0.14 的水平线；竖线标出 1024、4096 和 75600 三个 token 数](../assets/book13-attention-io.png)
 
 ### 6.2 硬件模型：慢的大内存，快的小缓存
 
-GPU 有两级存储：HBM（显存，几十 GB，带宽低）和片上 SRAM（每个流处理器约 100–200 KB，带宽高一个量级）。计算发生在 SRAM 里的数据上；数据不在 SRAM 时要从 HBM 读，结果要写回 HBM。注意力这类算子的运行时间主要花在 HBM 读写上，矩阵乘本身不是瓶颈。于是优化目标从 FLOPs 换成 **HBM 访问的元素个数**。设 SRAM 能装 $`M`$ 个元素。
+GPU 有两级存储：HBM（显存）和片上 SRAM。FlashAttention 论文 §2.1 给的 A100 数字：HBM 40–80 GB、带宽 1.5–2.0 TB/s；SRAM 每个流处理器 192 KB（共 108 个）、带宽约 19 TB/s，快一个量级。计算发生在 SRAM 里的数据上；数据不在 SRAM 时要从 HBM 读，结果要写回 HBM。注意力这类算子的运行时间主要花在 HBM 读写上，矩阵乘本身不是瓶颈。于是优化目标从 FLOPs 换成 **HBM 访问的元素个数**。设 SRAM 能装 $`M`$ 个元素。
 
 **标准实现**分三步，每步是一个独立的 kernel：
 
-1. 读 $`Q,K`$，算 $`S=QK^\top/\sqrt{d_h}`$，把 $`N\times N`$ 的 $`S`$ **写回 HBM**；
-2. 读 $`S`$，算 $`P=\mathrm{softmax}(S)`$，**写回 HBM**；
-3. 读 $`P,V`$，算 $`O=PV`$，写回。
+1. 读 $`Q,K`$，算分数矩阵 $`A=QK^\top/\sqrt{d_h}`$，把 $`N\times N`$ 的 $`A`$ **写回 HBM**；
+2. 读 $`A`$，算注意力权重矩阵 $`\Pi=\mathrm{softmax}(A)`$（逐行），**写回 HBM**；
+3. 读 $`\Pi,V`$，算 $`O=\Pi V`$，写回。
 
-（本节的 $`S`$ 是分数矩阵、$`P`$ 是注意力概率矩阵，沿用注意力文献的写法，与信噪比 $`S`$、patch 边长 $`P`$ 无关。）$`S`$ 与 $`P`$ 各写一次读一次，共 $`4N^2`$；$`Q,K,V,O`$ 各一次，共 $`4Nd_h`$。总量 $`\Theta(Nd_h+N^2)`$，同时占用 $`\Theta(N^2)`$ 的显存。
+（论文把这两个矩阵记作 $`S`$、$`P`$；本书的 $`S`$ 是信噪比，所以改写成 $`A`$、$`\Pi`$。）$`A`$ 与 $`\Pi`$ 各写一次读一次，共 $`4N^2`$；$`Q,K,V,O`$ 各一次，共 $`4Nd_h`$。总量 $`\Theta(Nd_h+N^2)`$，同时占用 $`\Theta(N^2)`$ 的显存。
 
-要消掉 $`N^2`$，就不能让 $`S`$ 和 $`P`$ 离开 SRAM：把三步融合成一个 kernel，每次只处理 SRAM 装得下的一小块。障碍是 softmax 的分母要对整行求和，而一次只能看到一行里的一小段。
+要消掉 $`N^2`$，就不能让 $`A`$ 和 $`\Pi`$ 离开 SRAM：把三步融合成一个 kernel，每次只处理 SRAM 装得下的一小块。障碍是 softmax 的分母要对整行求和，而一次只能看到一行里的一小段。
 
 ### 6.3 推导：online softmax 的精确递推
 
@@ -555,7 +557,7 @@ w'=e^{m_T-m'}\,w_T+\sum_{j\in J}e^{s_j-m'},\qquad \tilde o'=e^{m_T-m'}\,\tilde o
 
 ### 6.4 推导：HBM 访问量 $`\Theta(N^2d_h^2/M)`$
 
-FlashAttention（Dao et al., 2022）的前向算法：把 $`K,V`$ 切成每块 $`B_c`$ 行，把 $`Q`$（以及输出 $`O`$ 和状态）切成每块 $`B_r`$ 行。外层循环遍历 $`K,V`$ 的块，内层循环遍历 $`Q`$ 的块；每对块在 SRAM 里算出 $`B_r\times B_c`$ 的分数、按 §6.3 更新该 $`Q`$ 块的状态并写回 HBM。记 HBM 访问的元素个数为 $`\mathcal A`$。
+FlashAttention（Dao et al., 2022）的前向算法：把 $`K,V`$ 切成每块 $`B_c`$ 行，把 $`Q`$（以及输出 $`O`$ 和状态）切成每块 $`B_r`$ 行。外层循环遍历 $`K,V`$ 的块，内层循环遍历 $`Q`$ 的块；每对块在 SRAM 里算出 $`B_r\times B_c`$ 的分数、按 §6.3 更新该 $`Q`$ 块的状态并写回 HBM（论文 Algorithm 1）。记 HBM 访问的元素个数为 $`\mathcal A`$。下面的 $`\Theta`$ 结论是论文的定理 2，推导步骤与论文附录 C 相同；带具体常数的计数（$`2Nd_h`$、$`3Nd_h`$、$`4N^2`$）是本章按 Algorithm 0 与 Algorithm 1 的读写语句数出来的，论文没有给常数。
 
 **第一步：数访问量。** $`K,V`$ 的每个元素只读一次，共 $`2Nd_h`$。外层每走一块，就要把整个 $`Q`$ 读一遍、把整个 $`O`$ 读出再写回，共 $`3Nd_h`$（状态 $`m,w`$ 只有 $`2N`$，忽略）。外层共 $`T_c=N/B_c`$ 块：
 
@@ -575,11 +577,11 @@ B_c=\Theta\Big(\frac{M}{d_h}\Big),\qquad B_r=\Theta\Big(\min\Big(\frac{M}{d_h},\
 \mathcal A=\Theta\Big(Nd_h\cdot\frac{Nd_h}{M}\Big)=\Theta\Big(\frac{N^2d_h^2}{M}\Big).
 ```
 
-**读法：** 与标准实现的 $`\Theta(N^2)`$ 相比，比值是 $`d_h^2/M`$。访存量仍然是 $`N`$ 的平方，被压低的是常数：$`N^2`$ 大小的对象不再进出 HBM，剩下的流量是每处理一块 key 就重读一遍 $`Q`$ 和 $`O`$。用上面的计数和论文算法里的 $`B_c=\lceil M/(4d_h)\rceil`$，分块实现约为 $`12N^2d_h^2/M`$，标准实现约为 $`4N^2`$，节省倍数约 $`M/(3d_h^2)`$：$`d_h=64`$、$`M=10^5`$ 时约 8 倍（上图中，$`N=4096`$ 处的计数是 7.4 倍）；$`M=10^4`$ 时 $`M\lt 3d_h^2`$，分块没有访存优势。额外内存从 $`\Theta(N^2)`$ 降到 $`\Theta(N)`$。这些常数来自本章的计数模型（理论分析），$`\Theta`$ 形式是论文的定理 2。
+**读法：** 与标准实现的 $`\Theta(N^2)`$ 相比，比值是 $`d_h^2/M`$。访存量仍然是 $`N`$ 的平方，被压低的是常数：$`N^2`$ 大小的对象不再进出 HBM，剩下的流量是每处理一块 key 就重读一遍 $`Q`$ 和 $`O`$。用上面的计数和论文算法里的 $`B_c=\lceil M/(4d_h)\rceil`$，分块实现约为 $`12N^2d_h^2/M`$，标准实现约为 $`4N^2`$，节省倍数约 $`M/(3d_h^2)`$：$`d_h=64`$、$`M=10^5`$ 时约 8 倍（上图中，$`N=4096`$ 处的计数是 7.4 倍）；$`M=10^4`$ 时 $`M\lt 3d_h^2`$，分块没有访存优势。额外内存从 $`\Theta(N^2)`$ 降到 $`\Theta(N)`$。论文 §3.2 提到 $`M`$ 的典型大小约 100 KB。这个计数只数元素个数，不区分顺序读写与 kernel 启动开销，给出的是量级。
 
 **下界。** 论文的命题 3 说明这个量级在 $`M\in[d_h,Nd_h]`$ 上不能被一致地改进：取 $`M=\Theta(Nd_h)`$，上式变为 $`\Theta(Nd_h)`$，而任何算法至少要把输入读一遍、把输出写一遍，这已经是 $`\Omega(Nd_h)`$。
 
-**反向传播**需要 $`S`$ 和 $`P`$，但它们没有存。做法是只存输出和 $`(m,w)`$，反向时在 SRAM 里按块重算 $`S,P`$。重算增加了 FLOPs，运行时间仍然下降，因为省下的 HBM 访问更贵。这正是“优化目标是访存量”的直接体现。
+**反向传播**需要 $`A`$ 和 $`\Pi`$，但它们没有存。做法是只存输出和 $`(m,w)`$，反向时在 SRAM 里按块重算 $`A,\Pi`$（论文 §3.1 的 Recomputation 一段与附录 B）。重算增加了 FLOPs，运行时间仍然下降，因为省下的 HBM 访问更贵。这正是“优化目标是访存量”的直接体现。
 
 ### 6.5 代码：分块实现与普通 softmax 注意力对照
 
@@ -587,9 +589,9 @@ B_c=\Theta\Big(\frac{M}{d_h}\Big),\qquad B_r=\Theta\Big(\min\Big(\frac{M}{d_h},\
 import numpy as np
 
 def attention(Q, K, V):                               # 标准实现：显式的 N×N 矩阵
-    S = Q @ K.T / np.sqrt(Q.shape[1])
-    P = np.exp(S - S.max(axis=1, keepdims=True))
-    return (P / P.sum(axis=1, keepdims=True)) @ V
+    A = Q @ K.T / np.sqrt(Q.shape[1])                 # 分数矩阵 A
+    Pi = np.exp(A - A.max(axis=1, keepdims=True))
+    return (Pi / Pi.sum(axis=1, keepdims=True)) @ V   # softmax(A) V
 
 def tiled_attention(Q, K, V, block=16):
     N, dh = Q.shape
@@ -597,12 +599,12 @@ def tiled_attention(Q, K, V, block=16):
     w = np.zeros((N, 1))                              # 归一化和 w
     o = np.zeros((N, V.shape[1]))                     # 未归一化输出 õ
     for j in range(0, K.shape[0], block):             # 外层：K、V 的块
-        S = Q @ K[j:j + block].T / np.sqrt(dh)        # 只有一块的分数
-        m_new = np.maximum(m, S.max(axis=1, keepdims=True))          # m'
+        A = Q @ K[j:j + block].T / np.sqrt(dh)        # 只有一块的分数 s_j
+        m_new = np.maximum(m, A.max(axis=1, keepdims=True))          # m'
         scale = np.exp(m - m_new)                     # e^{m - m'}
-        P = np.exp(S - m_new)
-        w = scale * w + P.sum(axis=1, keepdims=True)  # w' 的递推
-        o = scale * o + P @ V[j:j + block]            # õ' 的递推
+        E = np.exp(A - m_new)                         # e^{s_j - m'}
+        w = scale * w + E.sum(axis=1, keepdims=True)  # w' 的递推
+        o = scale * o + E @ V[j:j + block]            # õ' 的递推
         m = m_new
     return o / w
 
@@ -611,13 +613,13 @@ Q, K, V = (rng.standard_normal((100, 32)) for _ in range(3))
 print(np.abs(tiled_attention(Q, K, V) - attention(Q, K, V)).max())   # 约 6e-16
 ```
 
-float64 下两者相差 $`10^{-15}`$ 量级。把 $`Q`$ 放大 300 倍（分数最大约 1400，$`e^{s}`$ 直接计算会上溢），分块结果仍然有限，与标准实现的差仍在 $`10^{-15}`$ 量级。旧实验章的 PyTorch 版本在 float32 下的实测差是 $`1.19\times10^{-6}`$（2026-12-02，macOS arm64，torch 2.6.0 CPU，`python -m genai_study.efficient_attention`，[记录](../chapters/11-efficient-attention.md)）。那一章接着做了块稀疏、离线校准掩码和窗口注意力的 CPU 实验，是本节的动手入口。
+float64 下两者相差 $`10^{-15}`$ 量级。把 $`Q`$ 放大 300 倍（分数最大约 1100，$`e^{s}`$ 直接计算会上溢），分块结果仍然有限，与标准实现的差仍在 $`10^{-15}`$ 量级。旧实验章的 PyTorch 版本在 float32 下的实测差是 $`1.19\times10^{-6}`$（2026-12-02，macOS arm64，torch 2.6.0 CPU，`python -m genai_study.efficient_attention`，[记录](../chapters/11-efficient-attention.md)）。那一章接着做了块稀疏、离线校准掩码和窗口注意力的 CPU 实验，是本节的动手入口。
 
 ### 6.6 FlashAttention 改了什么，没改什么
 
-- **没改 FLOPs。** 仍是 $`4N^2d`$。论文报告的注意力算子加速在 2–4 倍量级（A100），来自访存，不来自少算。$`N`$ 再大，平方项还是会成为瓶颈。
+- **没改 FLOPs。** 仍是 $`4N^2d`$。论文附录 E.5 在 A100 上测到注意力算子相对标准实现快 2–4 倍（batch 8、头宽 64、12 个头），摘要报告 GPT-2 端到端训练快 3 倍；加速来自访存，不来自少算。$`N`$ 再大，平方项还是会成为瓶颈。
 - **没改结果。** 精确算法，不是近似；可以无条件替换。这是它成为默认实现的原因：PyTorch 的 `scaled_dot_product_attention` 在 GPU 上走的就是这类融合 kernel。
-- **后续版本改的是并行划分。** FlashAttention-2（2023）把循环顺序换成外层遍历 $`Q`$ 块，各 $`Q`$ 块互相独立、可并行，输出只写一次；FlashAttention-3（2024）针对 Hopper 架构做异步与低精度。
+- **后续版本改的是并行划分。** FlashAttention-2（2023）把前向的循环顺序换成外层遍历 $`Q`$ 块，各 $`Q`$ 块互相独立、可并行，输出只写一次，并减少非矩阵乘的运算；FlashAttention-3（2024）针对 Hopper 架构做异步与低精度。
 - **稀疏的入口。** 递推的状态只依赖“访问过哪些块”，与顺序无关。跳过一块，得到的是只在其余 key 上做 softmax 的精确结果。块稀疏注意力因此只需给每个 $`Q`$ 块一张要访问的 $`K`$ 块列表，旧实验章 §3–§7 展开了这条线。
 
 **推导起点：** $`e^{s_j-m'}=e^{m_T-m'}e^{s_j-m_T}`$；每块 $`K`$ 重读一遍 $`Q,O`$，块大小受 $`M`$ 限制。
@@ -672,13 +674,13 @@ $`N=(H/(FP))^2`$。常见配置 F8、P2 的总下采样是 16；Sana 用 DC-AE �
 
 对 softmax 注意力，$`N`$ 减到四分之一，$`N^2`$ 项减到十六分之一。
 
-**为什么让自编码器压缩，而不是加大 patch。** F8P4 与 F32P1 的 token 数相同。区别在谁来做这 4 倍压缩：patch 化是一层线性投影，把 $`4\times4`$ 个潜变量硬塞进一个 token，扩散模型要自己学会在 token 内部建模这些元素；自编码器是一个深层非线性网络，专门训练来做压缩。Sana 的对比结论是把压缩交给自编码器更好（论文 §2.1）。代价在重建质量：F32C32 的重建 PSNR 为 29.29，SDXL 的 F8C4 为 31.41（Sana 表 1），细小文字和纹理的上限更低。压缩率与重建、可生成性的关系见 [11 章](11-latent-tokenizers.md)。
+**为什么让自编码器压缩，而不是加大 patch。** F8P4 与 F32P1 的 token 数相同。区别在谁来做这 4 倍压缩：patch 化是一层线性投影，把 $`4\times4`$ 个潜变量硬塞进一个 token，扩散模型要自己学会在 token 内部建模这些元素；自编码器是一个深层非线性网络，专门训练来做压缩。Sana 在 $`1024^2`$ 上比较了 token 数相同的三种组合 F8C16P4、F16C32P2、F32C32P1：重建 rFID 是 F8 最好，生成 FID 却是 F32P1 最好，结论是压缩全部交给自编码器、扩散模型只管去噪（论文 §2.1 的自编码器消融，图 3）。代价在重建质量：F32C32 的重建 PSNR 为 29.29，SDXL 的 F8C4 为 31.41（Sana 表 1），细小文字和纹理的上限更低。压缩率与重建、可生成性的关系见 [11 章](11-latent-tokenizers.md)。
 
 **通道数换空间分辨率。** F8C4 的潜变量有 $`HW\cdot4/64=HW/16`$ 个元素，F32C32 有 $`HW\cdot32/1024=HW/32`$ 个：总维数只少一半，token 数少到四分之一，每个 token 携带的通道多了 8 倍。Transformer 的成本由 token 数决定，与每个 token 的输入通道数几乎无关，所以这个交换很划算。
 
 ### 7.3 合起来的效果与取舍
 
-Sana（2024）把高压缩潜空间、线性注意力、Mix-FFN、小型解码器式语言模型做文本编码器、flow matching 加 DPM-Solver 式求解器（14–20 步）组合起来。论文报告：0.6B 参数的模型生成 $`1024^2`$ 图像的延迟是 0.9 秒，FLUX-dev 是 23.0 秒（表 7）；$`4096^2`$ 从 469 秒降到 9.6 秒。按 §6.1 的表，$`4096^2`$ 时 F8P2 的 softmax 注意力占一层 FLOPs 的 78%，这两项改动针对的正是这一部分。
+Sana（2024）把高压缩潜空间、线性注意力、Mix-FFN、小型解码器式语言模型做文本编码器、flow matching 加 DPM-Solver 式求解器（14–20 步）组合起来。论文报告（A100，batch 1）：0.6B 参数的模型生成 $`1024^2`$ 图像的延迟是 0.9 秒，FLUX-dev 是 23.0 秒（表 7）；$`4096^2`$ 上 Sana 自己的各项优化把延迟从 469 秒降到 9.6 秒（图 2）。按 §6.1 的表，$`4096^2`$ 时 F8P2 的 softmax 注意力占一层 FLOPs 的 78%，这两项改动针对的正是这一部分。
 
 取舍：
 
@@ -727,8 +729,8 @@ token 数还可以从别的方向减：只对 K/V 下采样、合并相似 token
 
 **simple diffusion：Hoogeboom, Heek, Salimans, *simple diffusion: End-to-end diffusion for high resolution images*，[arXiv:2301.11093](https://arxiv.org/abs/2301.11093)。**
 
-- **先读：** §3.1（Adjusting Noise Schedules）。式 (4) 是平均池化后的 SNR $`\mathrm{SNR}^{d/s\times d/s}=\mathrm{SNR}^{d\times d}\cdot s^2`$，对应本章 §1.2；式 (5) 是以 64 为基准的平移日程，对应 §2.1；式 (6) 是插值日程。
-- **再读：** §3.2（多尺度损失，公式未编号，对应本章 §4.1）；§3.3（把计算放到低分辨率）与 §3.5（U-ViT），对应 §4.3 的最后一段；§5.1 的消融表，看每项改动各贡献多少。
+- **先读：** §3.1（Adjusting Noise Schedules）。式 (4) 是平均池化后的 SNR $`\mathrm{SNR}^{d/s\times d/s}=\mathrm{SNR}^{d\times d}\cdot s^2`$，对应本章 §1.2；式 (5) 是以 64 为基准的平移日程，写成 SNR 乘 $`(64/d)^2`$，紧接的正文给出对数形式 $`2\log(64/d)`$，对应 §2.1；式 (6) 是插值日程。
+- **再读：** §3.2（多尺度损失，公式未编号，对应本章 §4.1）；§3.3（Scaling the Architecture，含避开高分辨率特征图的一段）与 §3.5（U-ViT），对应 §4.3 的最后一段；§5.1 的消融表 2–6（日程、dropout、加深哪一级、下采样、多尺度损失），看每项改动各贡献多少。
 - **先跳过：** §3.4（dropout）、§3.6（文生图）。
 - **符号对照：**
 
@@ -757,14 +759,15 @@ token 数还可以从别的方向减：只对 K/V 下采样、合并相似 token
 
 **FlashAttention：Dao, Fu, Ermon, Rudra, Ré, *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*，[arXiv:2205.14135](https://arxiv.org/abs/2205.14135)。**
 
-- **先读：** §2.1（硬件层级，HBM 与 SRAM 的容量和带宽）与 §2.2（Algorithm 0，标准实现）。然后 §3.1：Tiling 一段的 softmax 分解（公式未编号）对应本章 §6.3；Algorithm 1 是分块前向，块大小 $`B_c=\lceil M/(4d)\rceil`$、$`B_r=\min(\lceil M/(4d)\rceil,d)`$。
-- **再读：** §3.2：定理 2（标准 $`\Theta(Nd+N^2)`$，分块 $`\Theta(N^2d^2M^{-1})`$）与命题 3（下界）。证明在附录 C，步骤与本章 §6.4 相同。附录 B 是反向传播的重算推导。
+- **先读：** §2.1（硬件层级，HBM 与 SRAM 的容量和带宽）与 §2.2（Algorithm 0，标准实现）。然后 §3.1：Tiling 一段的 softmax 分解（公式未编号）对应本章 §6.3，Recomputation 一段讲反向重算；Algorithm 1 是分块前向，块大小 $`B_c=\lceil M/(4d)\rceil`$、$`B_r=\min(\lceil M/(4d)\rceil,d)`$。
+- **再读：** §3.2：定理 2（标准 $`\Theta(Nd+N^2)`$，分块 $`\Theta(N^2d^2M^{-1})`$）与命题 3（下界）。证明在附录 C，步骤与本章 §6.4 相同；本章 §6.4 的常数 $`4N^2`$、$`12N^2d_h^2/M`$ 论文里没有。附录 B 是反向传播的重算推导，附录 E.5 是 A100 上的算子级测速。
 - **先跳过：** §3.3（块稀疏扩展，可在读[高效注意力实验章](../chapters/11-efficient-attention.md)时回来）、§4 的语言模型实验。
 - **符号对照：**
 
 | FlashAttention | 本章 |
 | --- | --- |
 | 头宽 $`d`$ | $`d_h`$ |
+| $`S`$，$`P`$ | $`A`$，$`\Pi`$（$`S`$ 在本书是信噪比） |
 | $`m(x)`$，$`\ell(x)`$ | $`m`$，$`w`$（$`\ell`$ 在本书是对数信噪比） |
 | $`f(x)=[e^{x_i-m(x)}]`$ | $`e^{s_j-m}`$ |
 | SRAM 大小 $`M`$，$`T_c=\lceil N/B_c\rceil`$ | 同 |
@@ -772,10 +775,10 @@ token 数还可以从别的方向减：只对 K/V 下采样、合并相似 token
 ### 9.3 应读论文的定位
 
 - **Imagen**（Saharia et al., 2022，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)）：读 §2.4（Robust cascaded diffusion models）和 §2.5 里超分网络的部分。与 CDM 的差别：增强强度是连续的条件输入；文本条件贯穿各级。§2.3 的动态阈值属于 [10 章](10-conditioning-guidance.md)。
-- **Matryoshka Diffusion**（Gu et al., 2023，[arXiv:2310.15111](https://arxiv.org/abs/2310.15111)）：读 §3.1（多分辨率联合扩散过程，式 (2)）、§3.2（NestedUNet）、§3.3（损失，式 (3)，与渐进训练）。把它放在“级联”和“单模型”之间看：结构上像把级联的各级塞进一个网络，训练上是端到端的。
-- **MultiDiffusion**（Bar-Tal et al., 2023，[arXiv:2302.08113](https://arxiv.org/abs/2302.08113)）：读 §3 的优化问题（式 (3)、(4)）和闭式解（式 (5)），以及 §4.1 的全景设置。论文的 $`F_i`$、$`W_i`$、$`\Phi`$ 对应本章的 $`R_i`$、$`\Omega_i`$ 和单窗口去噪步。
-- **Sana**（Xie et al., 2024，[arXiv:2410.10629](https://arxiv.org/abs/2410.10629)）：读 §2.1（自编码器压缩率与 patch 的对比）、§2.2（线性注意力，式 (1)，与 Mix-FFN）。配合 DC-AE（[arXiv:2410.10733](https://arxiv.org/abs/2410.10733)）看 F32 以上的自编码器怎样训练。
-- **SD3**（Esser et al., 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)）：§5.3.2 的 “Resolution-dependent shifting of timestep schedules” 一段，式 (23) 是时间平移，随后两式写出它等价于 log-SNR 平移 $`\log(m/n)`$。
+- **Matryoshka Diffusion**（Gu et al., 2023，[arXiv:2310.15111](https://arxiv.org/abs/2310.15111)）：读 §3.1（Diffusion Models in Extended Space，式 (2) 是各级的加噪分布）、§3.2（NestedUNet）、§3.3（Learning：损失式 (3) 与渐进训练）。把它放在“级联”和“单模型”之间看：结构上像把级联的各级塞进一个网络，训练上是端到端的。
+- **MultiDiffusion**（Bar-Tal et al., 2023，[arXiv:2302.08113](https://arxiv.org/abs/2302.08113)）：读 §3 的优化问题（式 (3)、(4)）和闭式解（式 (5)），以及 §4.1 的全景写法与 §4.2 的按区域生成；窗口大小和步长在附录 B.1。论文的 $`F_i`$、$`W_i`$、$`\Phi`$ 对应本章的 $`R_i`$、$`\Omega_i`$ 和单窗口去噪步。
+- **Sana**（Xie et al., 2024，[arXiv:2410.10629](https://arxiv.org/abs/2410.10629)）：读 §2.1（自编码器压缩率与 patch 的对比，表 1 与图 3）、§2.2（线性注意力，式 (1)，与 Mix-FFN）。配合 DC-AE（[arXiv:2410.10733](https://arxiv.org/abs/2410.10733)）看 F32 以上的自编码器怎样训练。
+- **SD3**（Esser et al., 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)）：§5.3.2 的 “Resolution-dependent shifting of timestep schedules” 一段，式 (23) 是时间平移，式 (24)–(25) 写出它等价于把 log-SNR 减去 $`\log(m/n)`$（$`n`$、$`m`$ 是两种分辨率的像素数）。
 
 ## 10. 练习
 
@@ -799,7 +802,7 @@ $`256^2`$ 相对 $`64^2`$ 的平移是 $`-2\log4`$，所以 $`b=1/4`$。这种�
 
 $`\mathrm{logit}(u')=\mathrm{logit}(u)+\log r_1`$，再平移一次得 $`\mathrm{logit}(u'')=\mathrm{logit}(u)+\log r_1+\log r_2=\mathrm{logit}(u)+\log(r_1r_2)`$。
 
-像素数之比是 4 和 16，$`r=\sqrt{m/n}`$ 分别是 2 和 4。从 $`512^2`$ 到 $`1024^2`$ 是 2，$`2\times2=4`$，与直接算一致。SD3 在 $`1024^2`$ 上实际取 3.0，小于 4。
+像素数之比是 4 和 16，$`r=\sqrt{n/n_0}`$ 分别是 2 和 4。从 $`512^2`$ 到 $`1024^2`$ 是 2，$`2\times2=4`$，与直接算一致。SD3 在 $`1024^2`$ 上实际取 3.0，小于 4。
 
 </details>
 
@@ -890,7 +893,8 @@ A：$`N=(2048/16)^2=16384`$，$`N/(6d)=0.89`$，注意力占 47%；分数矩阵 
 - Xie et al., *SANA: Efficient High-Resolution Image Synthesis with Linear Diffusion Transformers*, ICLR 2025，[arXiv:2410.10629](https://arxiv.org/abs/2410.10629)；Chen et al., *Deep Compression Autoencoder for Efficient High-Resolution Diffusion Models*（DC-AE），[arXiv:2410.10733](https://arxiv.org/abs/2410.10733)；Cai et al., *EfficientViT: Multi-Scale Linear Attention for High-Resolution Dense Prediction*，[arXiv:2205.14756](https://arxiv.org/abs/2205.14756)。
 - Esser et al., *Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*（SD3）, ICML 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)。
 - Chen, *On the Importance of Noise Scheduling for Diffusion Models*，[arXiv:2301.10972](https://arxiv.org/abs/2301.10972)；Saharia et al., *Image Super-Resolution via Iterative Refinement*（SR3），[arXiv:2104.07636](https://arxiv.org/abs/2104.07636)；Du et al., *DemoFusion*，[arXiv:2311.16973](https://arxiv.org/abs/2311.16973)；Hoogeboom et al., *Simpler Diffusion (SiD2)*，[arXiv:2410.19324](https://arxiv.org/abs/2410.19324)。
-- 图与正文中的数字由 `scripts/figures/book13_figures.py` 生成（固定种子，CPU 约 5 秒，从仓库根目录运行）；§6.1 的 FLOPs 模型与 §6.5 的 float32 实测来自[高效注意力实验章](../chapters/11-efficient-attention.md)。
+- Wan Team, *Wan: Open and Advanced Large-Scale Video Generative Models*，[arXiv:2503.20314](https://arxiv.org/abs/2503.20314)：§4.1–§4.2 的 VAE 压缩倍数与 patch；§6.1 表里的宽度 5120（Wan 14B）与 3072（FLUX.1-dev）取自两个模型官方代码库的配置，FLUX 的动态平移参数取自 diffusers 的 `FluxPipeline`。
+- 图与正文中的数字由 `scripts/figures/book13_figures.py` 生成（固定种子，CPU 约 5 秒，从仓库根目录运行）；§6.1 的 FLOPs 模型见 [12 章 §5.2](12-architectures.md)，§6.5 的 float32 实测来自[高效注意力实验章](../chapters/11-efficient-attention.md)。
 - 动手入口：[高效注意力：精确分块、块稀疏、校准 mask 与窗口](../chapters/11-efficient-attention.md)（CPU 实验，`python -m genai_study.efficient_attention`）。
 
 下一章：[14 · 评价](14-evaluation.md)。

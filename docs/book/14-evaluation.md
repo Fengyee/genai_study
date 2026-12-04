@@ -2,13 +2,13 @@
 
 **先修：** 均值、协方差、蒙特卡洛误差（[01 概率工具](01-probability-tools.md) §3）；似然与 bits/dim（[02 似然模型](02-likelihood-models.md)）；边缘速度是后验平均（[07 Flow matching](07-flow-matching.md) §3）；采样器与步数（[09 采样器](09-samplers.md)）。线性代数只用到对称矩阵的特征分解和 Cauchy–Schwarz 不等式，用到时就地复述。
 
-**本章的记号。** $`p_{\mathrm{data}}`$ 是数据分布，$`p_\theta`$ 是模型连同采样配置一起定义的生成分布。$`\phi`$ 是一个固定的特征提取网络，把图像或视频映到 $`\mathbb R^d`$；下标 $`r`$ 表示真实样本一侧，$`g`$ 表示生成样本一侧（这里的 $`g`$ 只作下标，与 01、02 章的生成映射无关）。$`\mu,\Sigma`$ 是特征的均值与协方差，带帽子的是样本估计；$`N`$ 是生成样本数。§2 的推导里 $`\mu_1,\Sigma_1,\mu_2,\Sigma_2`$ 是任意两个高斯的参数，一维时写 $`\sigma_1,\sigma_2`$ 表示标准差，与全书的噪声系数 $`\sigma_u`$ 无关。§8 用 07 章的流时间：$`x_t=t\,x+(1-t)\,\epsilon`$，$`t=1`$ 是数据。
+**本章的记号。** $`p_{\mathrm{data}}`$ 是数据分布，$`p_\theta`$ 是模型连同采样配置一起定义的生成分布。$`\phi`$ 是一个固定的特征提取网络，把图像或视频映到 $`\mathbb R^d`$；下标 $`r`$ 表示真实样本一侧，下标 $`\mathrm{gen}`$ 表示生成样本一侧。$`\mu,\Sigma`$ 是特征的均值与协方差，带帽子的是样本估计；$`N`$ 是生成样本数。§2 的推导里 $`\mu_1,\Sigma_1,\mu_2,\Sigma_2`$ 是任意两个高斯的参数，一维时写 $`\sigma_1,\sigma_2`$ 表示标准差，与全书的噪声系数 $`\sigma_u`$ 无关。§8 用 07 章的流时间：$`x_t=t\,x+(1-t)\,\epsilon`$，$`t=1`$ 是数据。
 
 ## 本章带走的五件事
 
 | 读完要能自己推出 | 后面在哪里用 |
 | --- | --- |
-| FID 是特征空间里两个高斯拟合之间的平方 2-Wasserstein 距离：$`\Vert\mu_r-\mu_g\Vert^2+\mathrm{Tr}\big(\Sigma_r+\Sigma_g-2(\Sigma_r\Sigma_g)^{1/2}\big)`$ | 之后每一章的实验表；11 章 tokenizer 的 rFID；17 章 FVD |
+| FID 是特征空间里两个高斯拟合之间的平方 2-Wasserstein 距离：$`\Vert\mu_r-\mu_{\mathrm{gen}}\Vert^2+\mathrm{Tr}\big(\Sigma_r+\Sigma_{\mathrm{gen}}-2(\Sigma_r\Sigma_{\mathrm{gen}})^{1/2}\big)`$ | 之后每一章的实验表；11 章 tokenizer 的 rFID；17 章 FVD |
 | 有限样本下 $`\mathbb E[\mathrm{FID}_N]\approx\mathrm{FID}_\infty+K/N`$，$`K`$ 依赖被评的模型；不同 $`N`$、不同模型的偏差都不同 | 读任何论文的 FID 表；15、16 章少步模型的比较 |
 | precision / recall 用 k 近邻球估计两个分布的支撑集，把“样本像不像”与“覆盖全不全”拆成两个数 | 03 章截断技巧、10 章引导强度的质量–多样性取舍 |
 | CLIP score 是图文嵌入的余弦：测条件对齐，不测画质，也不测分布 | 10 章 FID–CLIP 曲线；17、18 章文生视频评价 |
@@ -178,10 +178,10 @@ def fid(feats_r, feats_g):                         # 两堆特征，形状 (N, d
 **Fréchet Inception Distance**（FID，Heusel et al. 2017）是上面的距离在一个特定特征空间里的取值：
 
 ```math
-\mathrm{FID}=\Vert\hat\mu_r-\hat\mu_g\Vert^2+\mathrm{Tr}\Big(\hat\Sigma_r+\hat\Sigma_g-2\big(\hat\Sigma_r\hat\Sigma_g\big)^{1/2}\Big),
+\mathrm{FID}=\Vert\hat\mu_r-\hat\mu_{\mathrm{gen}}\Vert^2+\mathrm{Tr}\Big(\hat\Sigma_r+\hat\Sigma_{\mathrm{gen}}-2\big(\hat\Sigma_r\hat\Sigma_{\mathrm{gen}}\big)^{1/2}\Big),
 ```
 
-$`\phi`$ 是 ImageNet 上预训练的 Inception-v3 最后一个池化层的输出（$`d=2048`$），$`(\hat\mu_r,\hat\Sigma_r)`$ 来自真实图像的特征，$`(\hat\mu_g,\hat\Sigma_g)`$ 来自生成图像的特征。原论文的配置是真实侧用训练集全部图像、生成侧用 50,000 张，这成了事实标准，记作 FID-50k。
+$`\phi`$ 是 ImageNet 上预训练的 Inception-v3 最后一个池化层的输出（$`d=2048`$），$`(\hat\mu_r,\hat\Sigma_r)`$ 来自真实图像的特征，$`(\hat\mu_{\mathrm{gen}},\hat\Sigma_{\mathrm{gen}})`$ 来自生成图像的特征。原论文的配置是真实侧用训练集全部图像、生成侧用 50,000 张，这成了事实标准，记作 FID-50k。
 
 **设计取舍。**
 
@@ -210,51 +210,51 @@ FID 的数值还依赖“图像怎样变成 299×299 的网络输入”：缩放
 
 ### 3.1 推导：均值项
 
-$`\hat\mu_g=\frac1N\sum_n\phi_n`$ 是 $`N`$ 个独立特征的平均，$`\mathbb E\hat\mu_g=\mu_g`$，协方差是 $`\Sigma_g/N`$。记 $`e=\hat\mu_g-\mu_g`$：
+$`\hat\mu_{\mathrm{gen}}=\frac1N\sum_n\phi_n`$ 是 $`N`$ 个独立特征的平均，$`\mathbb E\hat\mu_{\mathrm{gen}}=\mu_{\mathrm{gen}}`$，协方差是 $`\Sigma_{\mathrm{gen}}/N`$。记 $`e=\hat\mu_{\mathrm{gen}}-\mu_{\mathrm{gen}}`$：
 
 ```math
-\mathbb E\Vert\hat\mu_g-\mu_r\Vert^2
-=\Vert\mu_g-\mu_r\Vert^2+2(\mu_g-\mu_r)^\top\mathbb E[e]+\mathbb E\Vert e\Vert^2
-=\Vert\mu_g-\mu_r\Vert^2+\frac{\mathrm{Tr}\,\Sigma_g}{N}.
+\mathbb E\Vert\hat\mu_{\mathrm{gen}}-\mu_r\Vert^2
+=\Vert\mu_{\mathrm{gen}}-\mu_r\Vert^2+2(\mu_{\mathrm{gen}}-\mu_r)^\top\mathbb E[e]+\mathbb E\Vert e\Vert^2
+=\Vert\mu_{\mathrm{gen}}-\mu_r\Vert^2+\frac{\mathrm{Tr}\,\Sigma_{\mathrm{gen}}}{N}.
 ```
 
-第二个等号用了 $`\mathbb E e=0`$ 和 $`\mathbb E\Vert e\Vert^2=\mathrm{Tr}\,\mathrm{Cov}(e)`$。平方是凸函数，把一个带噪声的量平方，期望只会偏大；偏大多少取决于噪声的大小 $`\mathrm{Tr}\,\Sigma_g`$，也就是**生成分布自己的总方差**。这一步对任何分布都精确成立。
+第二个等号用了 $`\mathbb E e=0`$ 和 $`\mathbb E\Vert e\Vert^2=\mathrm{Tr}\,\mathrm{Cov}(e)`$。平方是凸函数，把一个带噪声的量平方，期望只会偏大；偏大多少取决于噪声的大小 $`\mathrm{Tr}\,\Sigma_{\mathrm{gen}}`$，也就是**生成分布自己的总方差**。这一步对任何分布都精确成立。
 
 ### 3.2 推导：协方差项
 
-**一维。** 协方差项是 $`(\sigma_r-\hat\sigma_g)^2=\sigma_r^2-2\sigma_r\hat\sigma_g+\hat\sigma_g^2`$，其中 $`\hat\sigma_g^2`$ 是无偏样本方差，$`\hat\sigma_g=\sqrt{\hat\sigma_g^2}`$。平方根是凹函数，由 Jensen 不等式 $`\mathbb E\hat\sigma_g\le\sigma_g`$：标准差的估计偏小。定量地，记 $`\hat\sigma_g^2=\sigma_g^2+e`$，把平方根展开到二阶：
+**一维。** 协方差项是 $`(\sigma_r-\hat\sigma_{\mathrm{gen}})^2=\sigma_r^2-2\sigma_r\hat\sigma_{\mathrm{gen}}+\hat\sigma_{\mathrm{gen}}^2`$，其中 $`\hat\sigma_{\mathrm{gen}}^2`$ 是无偏样本方差，$`\hat\sigma_{\mathrm{gen}}=\sqrt{\hat\sigma_{\mathrm{gen}}^2}`$。平方根是凹函数，由 Jensen 不等式 $`\mathbb E\hat\sigma_{\mathrm{gen}}\le\sigma_{\mathrm{gen}}`$：标准差的估计偏小。定量地，记 $`\hat\sigma_{\mathrm{gen}}^2=\sigma_{\mathrm{gen}}^2+e`$，把平方根展开到二阶：
 
 ```math
-\sqrt{\sigma_g^2+e}\approx\sigma_g+\frac{e}{2\sigma_g}-\frac{e^2}{8\sigma_g^3}.
+\sqrt{\sigma_{\mathrm{gen}}^2+e}\approx\sigma_{\mathrm{gen}}+\frac{e}{2\sigma_{\mathrm{gen}}}-\frac{e^2}{8\sigma_{\mathrm{gen}}^3}.
 ```
 
-取期望：$`\mathbb E e=0`$；高斯样本方差的方差是 $`\mathbb E e^2=2\sigma_g^4/(N-1)`$。所以
+取期望：$`\mathbb E e=0`$；高斯样本方差的方差是 $`\mathbb E e^2=2\sigma_{\mathrm{gen}}^4/(N-1)`$，主阶上把 $`N-1`$ 写成 $`N`$（差别进 $`O(1/N^2)`$）。所以
 
 ```math
-\mathbb E\hat\sigma_g\approx\sigma_g-\frac{1}{8\sigma_g^3}\cdot\frac{2\sigma_g^4}{N}=\sigma_g\Big(1-\frac1{4N}\Big).
+\mathbb E\hat\sigma_{\mathrm{gen}}\approx\sigma_{\mathrm{gen}}-\frac{1}{8\sigma_{\mathrm{gen}}^3}\cdot\frac{2\sigma_{\mathrm{gen}}^4}{N}=\sigma_{\mathrm{gen}}\Big(1-\frac1{4N}\Big).
 ```
 
-代回去，并用 $`\mathbb E\hat\sigma_g^2=\sigma_g^2`$：
+代回去，并用 $`\mathbb E\hat\sigma_{\mathrm{gen}}^2=\sigma_{\mathrm{gen}}^2`$：
 
 ```math
-\mathbb E(\sigma_r-\hat\sigma_g)^2\approx\sigma_r^2-2\sigma_r\sigma_g\Big(1-\frac1{4N}\Big)+\sigma_g^2=(\sigma_r-\sigma_g)^2+\frac{\sigma_r\sigma_g}{2N}.
+\mathbb E(\sigma_r-\hat\sigma_{\mathrm{gen}})^2\approx\sigma_r^2-2\sigma_r\sigma_{\mathrm{gen}}\Big(1-\frac1{4N}\Big)+\sigma_{\mathrm{gen}}^2=(\sigma_r-\sigma_{\mathrm{gen}})^2+\frac{\sigma_r\sigma_{\mathrm{gen}}}{2N}.
 ```
 
 加上 §3.1 的均值项，一维的偏差常数是
 
 ```math
-K=\sigma_g^2+\tfrac12\sigma_r\sigma_g .
+K=\sigma_{\mathrm{gen}}^2+\tfrac12\sigma_r\sigma_{\mathrm{gen}} .
 ```
 
-数值核对：$`\sigma_r=1`$、$`\sigma_g=1.5`$、$`N=50`$，40 万次重复得到的偏差乘以 $`N`$ 是 3.001，公式给出 $`1.5^2+0.75=3`$。
+数值核对：$`\sigma_r=1`$、$`\sigma_{\mathrm{gen}}=1.5`$、$`N=50`$，40 万次重复得到的偏差乘以 $`N`$ 是 3.001，公式给出 $`1.5^2+0.75=3`$。
 
-**$`d`$ 维各向同性。** 取 $`\Sigma_r=I`$、$`\Sigma_g=s^2I`$，协方差项是 $`d+\mathrm{Tr}\,\hat\Sigma_g-2\,\mathrm{Tr}\,\hat\Sigma_g^{1/2}`$。记 $`\hat\Sigma_g=s^2I+E`$。因为 $`E`$ 与单位阵可交换，矩阵平方根可以像标量一样展开：
+**$`d`$ 维各向同性。** 取 $`\Sigma_r=I`$、$`\Sigma_{\mathrm{gen}}=s^2I`$，协方差项是 $`d+\mathrm{Tr}\,\hat\Sigma_{\mathrm{gen}}-2\,\mathrm{Tr}\,\hat\Sigma_{\mathrm{gen}}^{1/2}`$。记 $`\hat\Sigma_{\mathrm{gen}}=s^2I+E`$。因为 $`E`$ 与单位阵可交换，矩阵平方根可以像标量一样展开：
 
 ```math
 (s^2I+E)^{1/2}\approx sI+\frac{E}{2s}-\frac{E^2}{8s^3} .
 ```
 
-把右边平方可以验证：$`E^2`$ 的系数是 $`\frac{1}{4s^2}-\frac{2s}{8s^3}=0`$，剩下 $`s^2I+E`$ 和三阶以上的项。取迹再取期望：$`\mathbb E\,\mathrm{Tr}\,E=0`$；$`\mathbb E\,\mathrm{Tr}\,E^2=\sum_{i,j}\mathrm{Var}(\hat\Sigma_{ij})`$，高斯样本协方差的对角元方差是 $`2s^4/(N-1)`$，非对角元方差是 $`s^4/(N-1)`$，$`d`$ 个对角元加 $`d(d-1)`$ 个非对角元，合计 $`s^4d(d+1)/(N-1)`$。所以 $`\mathbb E\,\mathrm{Tr}\,\hat\Sigma_g^{1/2}\approx sd-\frac{s\,d(d+1)}{8N}`$，协方差项的偏差是它的 $`-2`$ 倍。加上均值项：
+把右边平方可以验证：$`E^2`$ 的系数是 $`\frac{1}{4s^2}-\frac{2s}{8s^3}=0`$，剩下 $`s^2I+E`$ 和三阶以上的项。取迹再取期望：$`\mathbb E\,\mathrm{Tr}\,E=0`$；$`\mathbb E\,\mathrm{Tr}\,E^2=\sum_{i,j}\mathrm{Var}(\hat\Sigma_{ij})`$，高斯样本协方差的对角元方差是 $`2s^4/(N-1)`$，非对角元方差是 $`s^4/(N-1)`$，$`d`$ 个对角元加 $`d(d-1)`$ 个非对角元，合计 $`s^4d(d+1)/(N-1)`$。所以 $`\mathbb E\,\mathrm{Tr}\,\hat\Sigma_{\mathrm{gen}}^{1/2}\approx sd-\frac{s\,d(d+1)}{8N}`$，协方差项的偏差是它的 $`-2`$ 倍。加上均值项：
 
 ```math
 K=\underbrace{s^2d}_{\text{均值项}}+\underbrace{\tfrac14\,s\,d(d+1)}_{\text{协方差项}} .
@@ -310,10 +310,10 @@ K, fid_inf = np.polyfit(1 / Ns, fids, 1)                           # 斜率 K，
 
 ### 4.1 定义：两个支撑集互相检验
 
-记 $`\mathcal S_r`$ 为真实分布的支撑集（特征空间里真实图像占据的区域），$`\mathcal S_g`$ 为生成分布的支撑集。
+记 $`\mathcal S_r`$ 为真实分布的支撑集（特征空间里真实图像占据的区域），$`\mathcal S_{\mathrm{gen}}`$ 为生成分布的支撑集。
 
 - **precision**（精度）：生成样本落在 $`\mathcal S_r`$ 内的概率。低表示模型产生了“不像真实数据”的样本。
-- **recall**（召回）：真实样本落在 $`\mathcal S_g`$ 内的概率。低表示有一部分真实数据是模型生成不出来的，即丢模态（mode dropping）。
+- **recall**（召回）：真实样本落在 $`\mathcal S_{\mathrm{gen}}`$ 内的概率。低表示有一部分真实数据是模型生成不出来的，即丢模态（mode dropping）。
 
 支撑集不知道，只有样本。Kynkäänniemi et al. 2019 的估计办法：**以每个样本为球心，以它到同一集合内第 $`k`$ 个近邻的距离为半径，画一个球；所有球的并集就是支撑集的估计。** 样本密的地方球小，稀的地方球大，球的大小自动适应局部密度。
 
@@ -326,8 +326,8 @@ f(\phi,\Phi)=\mathbf 1\Big[\ \exists\,\phi'\in\Phi:\ \Vert\phi-\phi'\Vert\le\Ver
 然后
 
 ```math
-\mathrm{precision}=\frac{1}{\lvert\Phi_g\rvert}\sum_{\phi_g\in\Phi_g}f(\phi_g,\Phi_r),\qquad
-\mathrm{recall}=\frac{1}{\lvert\Phi_r\rvert}\sum_{\phi_r\in\Phi_r}f(\phi_r,\Phi_g).
+\mathrm{precision}=\frac{1}{\lvert\Phi_{\mathrm{gen}}\rvert}\sum_{\phi_{\mathrm{gen}}\in\Phi_{\mathrm{gen}}}f(\phi_{\mathrm{gen}},\Phi_r),\qquad
+\mathrm{recall}=\frac{1}{\lvert\Phi_r\rvert}\sum_{\phi_r\in\Phi_r}f(\phi_r,\Phi_{\mathrm{gen}}).
 ```
 
 两个式子完全对称：precision 用真实样本造球、数生成样本；recall 用生成样本造球、数真实样本。原论文用 VGG-16 第二个全连接层的特征、$`k=3`$、两侧各 50,000 个样本。
@@ -387,7 +387,7 @@ FID 有两层近似：把特征分布当作高斯；把 Inception 特征当作�
 
 ![前三幅是混合分布在 a 等于 0、0.7、0.97 时的样本散点图：a=0 时是一团高斯，a=0.7 时略显方形，a=0.97 时是四个分开的紧致团块。第四幅画出两种距离随 a 的变化：Fréchet 距离在整个范围内贴着零，高斯核 MMD 平方乘以一千在 a 大于 0.7 后迅速上升到一百](../assets/book14-gaussian-blind.png)
 
-$`a=0.97`$ 时混合分布是四个分开的团块，与一团高斯毫不相像，Fréchet 距离仍然是零（各 3000 个样本的估计值在 0.0004 到 0.007 之间，是 §3 的有限样本偏差）。这是 §2.5 的推论落到实处：FID 只依赖前两阶矩。CMMD 论文（Jayasumana et al. 2024）§3 用同一类构造说明这一点，并对 COCO 图像的 Inception 特征做正态性检验，检验全部拒绝高斯假设。
+$`a=0.97`$ 时混合分布是四个分开的团块，与一团高斯毫不相像，Fréchet 距离仍然是零（各 3000 个样本的估计值在 0.0004 到 0.007 之间，是 §3 的有限样本偏差）。这是 §2.5 的推论落到实处：FID 只依赖前两阶矩。CMMD 论文（Jayasumana et al. 2024）§3.2 用的就是这种四成分混合（其表 2：Fréchet 距离始终为 0，MMD 随混合成分散开而上升）；§3.3 对 COCO 三万张图像的 Inception 特征做了三种多元正态性检验（Mardia 偏度、Mardia 峰度、Henze–Zirkler），全部拒绝高斯假设。
 
 **不假设高斯的距离：MMD。** 最大均值差异（maximum mean discrepancy）用一个核函数 $`k(\cdot,\cdot)`$ 比较两个分布：
 
@@ -417,17 +417,17 @@ Inception-v3 在 ImageNet 的 1000 类分类任务上训练。它的特征对“
 
 **CMMD 论文的证据（2024）。** 三个实验里 FID 与人的判断方向相反，CMMD 一致：
 
-- 两个文生图模型的并排人评中，评审者在 92.5% 的比较里偏好模型 A；FID 给 A 21.40、给 B 18.42（B 更好），CMMD 给 A 0.721、给 B 0.951（A 更好）。FID∞ 的排序与 FID 相同，说明问题不在样本数偏差。
-- 迭代式生成模型逐步细化图像，观感逐步变好，FID 却在后几步变差。
-- 对图像做逐渐加重的失真，一定范围内 FID 反而下降。
+- **并排人评（其 §5，表 3）。** 模型 A 是完整步数的 Muse，模型 B 是提前停止的同一个模型。评审者在 92.5% 的比较里偏好 A；FID 给 A 21.40、给 B 18.42（B 更好），CMMD 给 A 0.721、给 B 0.951（A 更好）。FID∞ 是 20.16 与 17.19，排序与 FID 相同，说明问题不在样本数偏差。
+- **逐步细化（§6.1）。** Muse 的迭代步数增加时观感逐步变好，FID 与 FID∞ 却变差，CMMD 单调下降。
+- **失真（§6.2）。** 把 VQGAN 的 token 以概率 $`p`$ 换成随机 token 再解码。$`p=0.2`$ 时 FID 从 21.40 降到 18.02，CMMD 从 0.721 升到 1.190。
 
-另外，FID 需要两万张以上的图像才稳定，CMMD 在小得多的样本上给出一致的值，这来自 §5.1 的无偏性。
+另外（§6.3），FID 需要两万张以上的图像才稳定，CMMD 在小得多的样本上给出一致的值，这来自 §5.1 的无偏性。
 
 **Stein et al. 的证据（2023）。** 这是规模最大的一次对照：4 个数据集（CIFAR-10、ImageNet、FFHQ、LSUN-Bedroom）上的 41 个生成模型，17 种指标，9 种特征编码器；人评让一千多名参与者判断单张图是真实的还是生成的，共 20.7 万次判断，以“人把生成图当成真图的比例”衡量真实感。结论：
 
-- 扩散模型在人评里的真实感最高，FID 却常把它们排在 GAN 后面。Inception 特征下的各种指标与人评的相关性在 CIFAR-10 以外都不强。
+- 扩散模型在人评里的真实感最高（FFHQ 上与最好的 GAN 持平），FID 却常把它们排在 GAN 后面。Inception 特征下的各种指标与人评的相关性在 CIFAR-10 以外都不强。
 - 把特征换成自监督的 DINOv2 ViT-L/14，同样的 Fréchet 距离（记作 $`\mathrm{FD}_{\mathrm{DINOv2}}`$）与人评的一致性明显更好。问题主要在特征，Fréchet 公式本身换了特征之后仍然可用。
-- KID 和 FID∞ 在同一特征下与 FID 的排序几乎相同：修正偏差或换成核距离，解决不了特征看不见的东西。
+- 核距离（KID 的做法）和 FID∞ 在同一特征下与 FID 的排序几乎相同：修正偏差或换成核距离，解决不了特征看不见的东西。
 - 现有的记忆检测指标都不可靠，见 §8。
 
 **怎么用这些结论。** FID 仍然是文献里唯一能与多年前的结果直接比较的数字，报告它是为了可比；判断两个现代模型谁更好，要同时看一个更强特征下的距离（$`\mathrm{FD}_{\mathrm{DINOv2}}`$ 或 CMMD）、precision / recall，以及人评。几个指标给出相反的排序时，这个分歧本身就是信息：它说明两个模型的差别落在某个特征看不见的地方。
@@ -473,7 +473,7 @@ def clip_score(img_emb, txt_emb, w=2.5):              # 两组嵌入，逐行配
 - **第三行：分布指标看不见对齐。** 把所有条件混在一起看，生成分布与真实分布重合，FD 和 precision 都是满分；逐条件看全错。条件模型必须同时报告一个分布指标和一个对齐指标。
 - **第四幅：饱和。** 沿条件方向把样本越推越远，余弦在 1 附近不再变化，FD 持续变差。这是提高引导强度时常见现象的漫画版：CFG 把样本推向“更像这个条件”的方向，CLIP score 先升后平，FID 先降后升（10 章）。所以文生图论文画的是 **FID–CLIP 曲线**：扫引导强度，每个强度一个点，比较两条曲线谁在左下方，而不是比较单个点。
 
-真实 CLIP 还有 toy 里没有的盲点：文本编码器对词序和组合关系不敏感（“马骑着人”与“人骑着马”的嵌入很接近，Yuksekgonul et al. 2023），对数量、空间关系、否定、画面中的文字也不可靠；文本输入截断在 77 个 token，长提示词的后半段不参与评分。针对这些能力的评价要用专门设计的提示词集加人评，或用视觉问答模型逐项检查。
+真实 CLIP 还有 toy 里没有的盲点：文本编码器对词序和组合关系不敏感（Yuksekgonul et al. 2023 的例子：“马在吃草”与“草在吃马”，模型分不清哪一句配图），对数量、空间关系、否定、画面中的文字也不可靠；CLIP 文本编码器的上下文长度是 77 个 token（含起止符），长提示词的后半段被截掉，不参与评分。针对这些能力的评价要用专门设计的提示词集加人评，或用视觉问答模型逐项检查。
 
 **推导起点：** 余弦只依赖方向；把条件混在一起的边缘分布不含“哪个样本对应哪个条件”。
 
@@ -482,16 +482,16 @@ def clip_score(img_emb, txt_emb, w=2.5):              # 两组嵌入，逐行配
 **Fréchet Video Distance**（FVD，Unterthiner et al. 2018）把 §2 的公式原样搬到视频上，只换特征网络：
 
 ```math
-\mathrm{FVD}=\Vert\hat\mu_r-\hat\mu_g\Vert^2+\mathrm{Tr}\Big(\hat\Sigma_r+\hat\Sigma_g-2\big(\hat\Sigma_r\hat\Sigma_g\big)^{1/2}\Big),\qquad \phi=\text{I3D}.
+\mathrm{FVD}=\Vert\hat\mu_r-\hat\mu_{\mathrm{gen}}\Vert^2+\mathrm{Tr}\Big(\hat\Sigma_r+\hat\Sigma_{\mathrm{gen}}-2\big(\hat\Sigma_r\hat\Sigma_{\mathrm{gen}}\big)^{1/2}\Big),\qquad \phi=\text{I3D}.
 ```
 
 $`\phi`$ 是在 Kinetics-400 动作识别数据集上预训练的 I3D（Inflated 3D ConvNet）网络，取 logits 层输出。I3D 的卷积核带时间维，一段视频整体进网络、出一个向量，所以特征里既有每帧的外观，也有帧间的运动。对每帧单独算 FID 再平均则完全看不见时间：把一段视频的帧打乱，逐帧 FID 不变。
 
 §2–§5 的全部结论都随公式一起搬过来：
 
-- **样本数偏差更严重。** 视频数据集小，常见的协议只用 2048 段甚至 256 段视频，§3 的 $`K/N`$ 很大。原论文 §4.2 展示了同分布的两个子集之间 FVD 也明显大于零，并要求比较时固定样本数；其人评实验（§4.3）里，FVD 差距小于 50 时指标与人的判断接近随机。
-- **高斯假设与特征偏好。** I3D 是动作分类器，分类主要靠外观。后续研究发现 FVD 对单帧画质很敏感、对时间上的错误相对迟钝，视频版的“换更强的特征”与图像版的 §5.2 是同一个故事，[17 章](17-video-diffusion.md)讨论视频模型时再展开。
-- **协议项更多。** 帧数、帧率、片段怎样从长视频里截取、空间分辨率，都改变特征。原论文的实验用 16 帧片段；评 5 秒视频的模型时怎样切成 16 帧，各论文做法不同，数字不可比。
+- **样本数偏差更严重。** 视频数据集小，样本数远少于 FID 的五万：FVD 原论文在 BAIR 上只用 256 段视频估计目标分布，StyleGAN-V（Skorokhodov et al. 2022）的协议生成 2048 段。§3 的 $`K/N`$ 因此很大。原论文 §4.2 用同一数据集的两个不相交子集说明，分布相同时 FVD 也大于零，并要求比较时固定样本数；其人评实验（§4.3.1）里，FVD 差距小于 50 时指标与人的判断接近随机。
+- **高斯假设与特征偏好。** I3D 是动作分类器，分类主要靠外观。Ge et al. 2024 做了对照实验：大幅破坏时间结构，FVD 只小幅上升；它主要跟着单帧画质走。换成自监督视频模型（VideoMAE-v2）的特征后，对时间错误敏感得多。视频版的“换更强的特征”与图像版的 §5.2 是同一个故事，[17 章](17-video-diffusion.md)讨论视频模型时再展开。
+- **协议项更多。** 帧数、帧率、片段怎样从长视频里截取、空间分辨率，都改变特征。原论文的 BAIR 实验用 16 帧片段（KTH 用 20 帧）；评 5 秒视频的模型时怎样切成 16 帧，各论文做法不同，数字不可比。
 
 FVD 测的是“短片段的整体统计量像不像真实视频”。长时间的身份保持、物理合理性、动作是否完成，它都不直接测。
 
@@ -546,7 +546,7 @@ for t, t_next in zip(ts[:-1], ts[1:]):                 # Euler，t: 0 → 1
 
 ### 8.2 Carlini et al.：从大模型里提取训练图像
 
-Carlini et al. 2023 证明记忆在大规模模型里真实发生，并给出检测流程。定义（其 §4.1）：如果攻击者不看训练样本 $`x`$ 就能让模型输出 $`\hat x`$，且某个归一化到 $`[0,1]`$ 的距离 $`\ell(x,\hat x)\le\delta`$，就说 $`x`$ 被提取了。
+Carlini et al. 2023 证明记忆在大规模模型里真实发生，并给出检测流程。定义（其 §4.1）：如果攻击者不看训练样本 $`x`$ 就能让模型输出 $`\hat x`$，且距离 $`\mathrm{dist}(x,\hat x)\le\delta`$，就说 $`x`$ 被提取了。距离取逐像素均方根 $`\ell_2(a,b)=\sqrt{\sum_i(a_i-b_i)^2/D}`$（$`D`$ 是像素维数，像素值在 $`[0,1]`$），所以落在 $`[0,1]`$ 内。
 
 对 Stable Diffusion 的攻击是“生成，然后筛选”（其 §4.2）：
 
@@ -554,18 +554,31 @@ Carlini et al. 2023 证明记忆在大规模模型里真实发生，并给出检
 2. **大量生成。** 每个提示词用不同随机种子生成 500 张，共约 1.75 亿张。
 3. **不看训练集，判断哪些是记忆。** 依据是：**没有记忆的提示词，不同种子给出不同的图；记忆了的提示词，很多种子给出几乎相同的图。** 在同一提示词的 500 张图之间建图，两张图的距离小于阈值就连边，存在大小至少为 10 的团（clique）就判为记忆。
 4. **距离。** 整图的 $`\ell_2`$ 会被大片相同的背景骗过。把图切成 16 块 128×128 的小块，取各块 $`\ell_2`$ 距离的最大值：只要有一块不像，就不算相同。
-5. **核对。** 把候选图与训练集比对，94 张在 $`\delta=0.15`$ 的阈值下与某张训练图匹配，人工检查排名靠前的候选后总数为 109 张。
+5. **核对。** 把候选图与训练集比对，94 张在 $`\delta=0.15`$ 的阈值下与某张训练图匹配；人工检查排名最靠前的 1000 张候选后，论文报告的总数是 109 张。
 
 第 3 步对应 §8.1 的图：记忆的样本彼此之间的距离远小于正常样本之间的距离，这在不知道训练集的情况下也能观察到。
 
-其余发现：Imagen 在重复最多的 1000 个提示词上被提取出 23 张，比率高于 Stable Diffusion（§4.3）；在 CIFAR-10 上训练的无条件扩散模型，约 100 万个样本里有 1280 张不同的训练图像被复现，同样条件下 GAN 的数字明显更低（§5、§6）；质量越好（FID 越低）的模型泄漏越多；训练集去重能减少记忆，不能消除（§7）。CIFAR-10 实验里用的是校准过的距离：一个生成样本到最近训练样本的距离，除以它到最近 50 个训练样本的平均距离的一个倍数。高维空间里所有距离都差不多大，用比值才能表达“比正常情况近得多”。
+其余发现：
 
-Somepalli et al. 2023 用另一种特征（自监督复制检测网络）做近邻检索，发现除了整图复现，还有只复制前景物体、或只复制构图的部分复制，像素距离检不出来。
+- Imagen 在重复最多的 1000 个提示词上被提取出 23 张，比率远高于 Stable Diffusion（§4.3）。
+- CIFAR-10 上自己训练的 16 个无条件扩散模型，合计 $`2^{20}`$（约 100 万）个样本里复现了 1280 张不同的训练图像，占数据集的 2.5%（§5.1）。
+- 对公开模型各生成 100 万个样本（§6 表 1）：两个扩散模型提取出 301 与 232 张，五个 GAN 是 49 到 150 张；同一类模型里 FID 越低，提取出的越多。
+- 训练集去重后重训，1280 张降到 986 张：能减少，不能消除（§7.1）。
+
+CIFAR-10 实验里用的是校准过的距离（§5.1）。记 $`\mathcal S_{\hat x}`$ 为离生成样本 $`\hat x`$ 最近的 $`n`$ 个训练样本，
+
+```math
+\mathrm{dist}_{\mathrm{cal}}(\hat x,x)=\frac{\ell_2(\hat x,x)}{a\cdot\frac1n\sum_{y\in\mathcal S_{\hat x}}\ell_2(\hat x,y)},\qquad a=0.5,\ n=50 .
+```
+
+分子是到某个训练样本的距离，分母是到最近 50 个训练样本的平均距离的一半。高维空间里所有距离都差不多大，用比值才能表达“比正常情况近得多”：比值小，说明 $`\hat x`$ 离 $`x`$ 比离它的其他近邻近得多。
+
+Somepalli et al. 2023 用复制检测特征（SSCD 等自监督描述子）做近邻检索，发现除了整图复现，还有只复制前景物体、或只复制构图的部分复制，像素距离检不出来。
 
 ### 8.3 评价里怎么处理记忆
 
 - **参考集。** 用训练集当 FID 参考是历史惯例；数据集足够大时，同时报告对一个留出集的 FID，二者的差距随记忆加重而拉大。
-- **最近邻检查。** 对生成样本算到训练集的最近邻距离，与“留出的真实样本到训练集的最近邻距离”的分布比较（§8.1 的右图）。Stein et al. 2023 的结论是，专为检测记忆设计的分布级指标（AuthPct、$`C_T`$ 分数、FLS 的过拟合项）都不能可靠地检测记忆，逐样本的校准 $`\ell_2`$ 距离可以；他们只在 CIFAR-10 上发现了大多数模型的像素级记忆，ImageNet 等更大的数据集上没有发现确凿的整图复现。
+- **最近邻检查。** 对生成样本算到训练集的最近邻距离，与“留出的真实样本到训练集的最近邻距离”的分布比较（§8.1 的右图）。Stein et al. 2023 的结论是，专为检测记忆设计的分布级指标（AuthPct、$`C_T`$ 分数、FLS 的过拟合项）都不能可靠地检测记忆，逐样本的校准 $`\ell_2`$ 距离可以（其 §5.2）；像素级记忆只在 CIFAR-10 上出现，ImageNet、FFHQ、LSUN-Bedroom 上没有确凿的像素级复现，但 ImageNet 与 LSUN-Bedroom 上有少量语义层面的重构式复制（DiT-XL/2 的样本里不到 0.5%）。
 - **看图。** 论文里“生成样本与其最近训练样本并排”的图，就是这项检查的人工版本。
 
 **推导起点：** 把经验分布代进 $`\mathbb E[x\mid x_t=y]`$，看 $`t\to1`$ 时权重的极限。
@@ -594,7 +607,7 @@ Somepalli et al. 2023 用另一种特征（自监督复制检测网络）做近�
 | 人觉得怎么样 | 并排偏好、真假判别 | 贵、慢、难复现 → 自动指标做日常迭代 |
 | 密度估计 | 测试集 bits/dim（02、06 章） | 与样本质量无关（§1.1） |
 
-**少步模型与采样器的比较。** 07 章的 reflow、09 章的采样器、15–16 章的蒸馏都报告“质量随步数的变化”。在 toy 上这条曲线的纵轴是到真值的误差；在真实图像上纵轴换成 FID，§3 的偏差就进来了：步数少的模型样本往往更模糊或更集中，$`\mathrm{Tr}\,\Sigma_g`$ 更小，有限样本偏差也更小。比较 1 步与 50 步的模型时，除了固定 $`N`$，还应同时给出 recall，否则“少步模型的 FID 接近多步模型”可能掩盖了多样性的损失。
+**少步模型与采样器的比较。** 07 章的 reflow、09 章的采样器、15–16 章的蒸馏都报告“质量随步数的变化”。在 toy 上这条曲线的纵轴是到真值的误差；在真实图像上纵轴换成 FID，§3 的偏差就进来了：步数少的模型样本往往更模糊或更集中，$`\mathrm{Tr}\,\Sigma_{\mathrm{gen}}`$ 更小，有限样本偏差也更小。比较 1 步与 50 步的模型时，除了固定 $`N`$，还应同时给出 recall，否则“少步模型的 FID 接近多步模型”可能掩盖了多样性的损失。
 
 视频的评价在这张表上再加时间维的协议与专项测试，见 [17 章](17-video-diffusion.md)；怎样围绕一个研究主张设计评价，见 [24 章](24-research.md)。
 
@@ -610,6 +623,7 @@ Somepalli et al. 2023 用另一种特征（自监督复制检测网络）做近�
 | 2018 | Bińkowski et al.，KID（1801.01401） | FID 有偏 | 多项式核 MMD 的无偏估计 | 仍用 Inception 特征 |
 | 2018 | Sajjadi et al.（1806.00035） | 一个数分不清两种失败 | 把分布间的差异定义成 precision–recall 曲线 | 估计方法在极端情形（塌缩、截断）下失效 |
 | 2018 | Unterthiner et al.，FVD（1812.01717） | 视频没有对应的指标 | Fréchet 距离 + I3D 特征 | 继承 FID 的全部问题；对时间错误迟钝 |
+| 2024 | Ge et al.，FVD 的内容偏置（2404.12391） | FVD 是否真的在测运动 | 破坏时间结构的对照实验；换自监督视频特征 | 视频的特征选择仍无定论 |
 | 2019 | **Kynkäänniemi et al.（1904.06991）** | Sajjadi 的估计不可靠 | k 近邻球并集估计支撑集 | 对离群点和 $`k`$ 敏感 |
 | 2020 | Naeem et al.，density / coverage（2002.09797） | 离群点撑大流形 | 数落入的球的个数；以真实样本的球为准 | 仍依赖特征与 $`k`$ |
 | 2020 | Chong & Forsyth，FID∞（1911.07023） | FID 的偏差依赖模型 | 对 $`1/N`$ 线性外推 | 特征与高斯假设不变 |
@@ -625,7 +639,7 @@ Somepalli et al. 2023 用另一种特征（自监督复制检测网络）做近�
 
 这篇论文的主体是 GAN 训练的双时间尺度更新规则（TTUR）及其收敛证明，FID 只占实验节的一小段和一个附录。为本章读它，只需要三处：
 
-1. **§4 Experiments 的 “Performance Measure” 一段，式 (6)。** FID 的定义。论文的记号是 $`d^2\big((m,C),(m_w,C_w)\big)`$：$`(m,C)`$ 是生成样本特征的均值与协方差，$`(m_w,C_w)`$ 是真实数据（world）的，对应本章的 $`(\mu_g,\Sigma_g)`$ 与 $`(\mu_r,\Sigma_r)`$。左边写的是 $`d^2`$：FID 是距离的平方。读这一段时确认两件事：为什么用高斯（给定一、二阶矩的最大熵分布），为什么要比较真实数据的统计量（对照 Inception Score）。
+1. **Experiments 节（arXiv 版各节不编号，这是第四节）的 “Performance Measure” 一段，式 (6)。** FID 的定义。论文的记号是 $`d^2\big((m,C),(m_w,C_w)\big)`$：$`(m,C)`$ 是生成样本特征的均值与协方差，$`(m_w,C_w)`$ 是真实数据（world）的，对应本章的 $`(\mu_{\mathrm{gen}},\Sigma_{\mathrm{gen}})`$ 与 $`(\mu_r,\Sigma_r)`$。左边写的是 $`d^2`$：FID 是距离的平方。读这一段时确认两件事：为什么用高斯（给定一、二阶矩的最大熵分布），为什么要比较真实数据的统计量（对照 Inception Score）。
 2. **同一段的图 3 与附录 A1（式 (7) 起）。** 对图像施加六种逐渐加重的扰动（高斯噪声、模糊、黑色矩形、漩涡、椒盐噪声、混入其他数据集的图像），FID 随扰动强度单调上升；附录把同样的实验与 Inception Score 并排。这是 FID 被接受的经验依据。读的时候对照 §5.2：这些扰动都是 Inception 特征容易看见的。
 3. **“Model Selection and Evaluation” 一段。** 协议：Inception-v3 最后一个池化层，生成 50,000 张，真实侧用训练集。
 
@@ -643,11 +657,11 @@ Somepalli et al. 2023 用另一种特征（自监督复制检测网络）做近�
 
 ### 10.4 应读论文怎么读
 
-- **CLIPScore（2104.08718）。** 读 §3 的定义（$`w=2.5`$、前缀、ViT-B/32）和 §5 的失败案例：新闻图片配文、带个性的描述等需要画面以外知识的场合，它明显不如基于参考文本的指标。记住它的出身是图像描述评价。
-- **CMMD（2401.09603）。** 读 §3（FID 的高斯假设：同矩混合的例子、正态性检验）、§4（CMMD 的定义与无偏估计）、§5–§6 的三个实验（人评对照、迭代细化、失真）和样本效率。带着一个问题读：三个实验里，哪些归因于特征，哪些归因于高斯假设，哪些归因于偏差？
-- **Stein et al.（2306.04675）。** 先看摘要和结论节的建议，再看人评的设计（真假判别，不是并排偏好）和“各编码器下指标与人评的相关性”那张图。记忆一节给出各种记忆指标的对比。
-- **Carlini et al.（2301.13188）。** 读 §4.1 的定义、§4.2 的 Stable Diffusion 攻击流程（本章 §8.2）、§5 的 CIFAR-10 实验（成员推断攻击可以略读）、§7 的防御。带着 §8.1 读：攻击为什么从重复次数最多的训练样本下手？
-- **FVD（1812.01717，了解）。** §2 的式 (1)、(2) 就是本章 §2 的定义与闭式；§4 是加噪实验、样本数实验和人评。
+- **CLIPScore（2104.08718）。** 读 §3 的定义（$`w=2.5`$、前缀、ViT-B/32）和 §5 的四个案例研究。其中 §5.3（Personality Captions）与 §5.4（新闻图片配文）是失败的场合：需要画面以外的知识时，它明显不如基于参考文本的指标。记住它的出身是图像描述评价。
+- **CMMD（2401.09603）。** 读 §3（FID 的高斯假设：§3.2 同矩混合的例子、§3.3 正态性检验）、§4（CMMD 的定义与无偏估计，式 (4)）、§5（人评对照，表 3）、§6（§6.1 迭代细化、§6.2 失真、§6.3 样本效率）。带着一个问题读：三个实验里，哪些归因于特征，哪些归因于高斯假设，哪些归因于偏差？
+- **Stein et al.（2306.04675）。** 先看摘要和结论节的建议，再看 §3 人评的设计（真假判别，不是并排偏好）和 §4.2“各编码器下指标与人评的相关性”的结果。§5.2 给出各种记忆指标的对比。
+- **Carlini et al.（2301.13188）。** 读 §4.1 的两个定义、§4.2 的 Stable Diffusion 攻击流程（本章 §8.2）、§5.1 的 CIFAR-10 提取实验与校准距离（§5.2 成员推断、§5.3 补全攻击可以略读）、§6 与 GAN 的对比、§7 的防御。带着 §8.1 读：攻击为什么从重复次数最多的训练样本下手？
+- **FVD（1812.01717，了解）。** §2 的式 (1)、(2) 就是本章 §2 的定义与闭式；§4.1 是加噪实验，§4.2 是样本数实验，§4.3 是人评。
 
 ## 11. 练习
 
@@ -683,7 +697,7 @@ $`\Sigma_1^{1/2}=\sigma_1I`$，$`\Sigma_2^{1/2}=\sigma_2I`$，$`\Vert\Sigma_1^{1
 
 标准差项：$`\hat\sigma=\sqrt{\hat\sigma^2}`$，一阶展开给出 $`\mathrm{Var}(\hat\sigma)\approx\mathrm{Var}(\hat\sigma^2)/(4\sigma^2)=\sigma^2/(2N)`$。两侧同分布，$`\mathbb E\hat\sigma_1=\mathbb E\hat\sigma_2`$，所以 $`\mathbb E(\hat\sigma_1-\hat\sigma_2)^2=2\,\mathrm{Var}(\hat\sigma)=\sigma^2/N`$。
 
-合计 $`\mathbb E[\mathrm{FID}_N]\approx3\sigma^2/N`$。它是 §3.2 单侧结果 $`K=\sigma_g^2+\frac12\sigma_r\sigma_g=1.5\sigma^2`$ 的两倍：两侧各贡献一份。两个完全相同的分布，有限样本下的 FID 也严格为正。
+合计 $`\mathbb E[\mathrm{FID}_N]\approx3\sigma^2/N`$。它是 §3.2 单侧结果 $`K=\sigma_{\mathrm{gen}}^2+\frac12\sigma_r\sigma_{\mathrm{gen}}=1.5\sigma^2`$ 的两倍：两侧各贡献一份。两个完全相同的分布，有限样本下的 FID 也严格为正。
 
 </details>
 
@@ -701,7 +715,7 @@ precision：生成特征等于一个真实特征，落在以它为球心的真�
 
 recall：生成特征全部重合，每个点到第 3 近邻的距离是 0，球退化成一个点。只有与它完全相同的那一个真实特征落在“球”内，recall 是 $`1/\lvert\Phi_r\rvert`$，约为 0。
 
-FID：$`\hat\Sigma_g=0`$，所以 $`\mathrm{Tr}\,\hat\Sigma_g=0`$，交叉项 $`\mathrm{Tr}(\hat\Sigma_r\hat\Sigma_g)^{1/2}=0`$，结果是 $`\Vert\mu_r-\phi_0\Vert^2+\mathrm{Tr}\,\hat\Sigma_r`$，其中 $`\phi_0`$ 是那张图的特征。这是一个有限的大数：真实数据的总方差加上这张图到均值的距离平方。这正是 §2.7 说的“塌缩时 Fréchet 距离有定义”。
+FID：$`\hat\Sigma_{\mathrm{gen}}=0`$，所以 $`\mathrm{Tr}\,\hat\Sigma_{\mathrm{gen}}=0`$，交叉项 $`\mathrm{Tr}(\hat\Sigma_r\hat\Sigma_{\mathrm{gen}})^{1/2}=0`$，结果是 $`\Vert\mu_r-\phi_0\Vert^2+\mathrm{Tr}\,\hat\Sigma_r`$，其中 $`\phi_0`$ 是那张图的特征。这是一个有限的大数：真实数据的总方差加上这张图到均值的距离平方。这正是 §2.7 说的“塌缩时 Fréchet 距离有定义”。
 
 </details>
 
@@ -787,7 +801,7 @@ $`\mathrm{MMD}^2`$ 的三项相加，得到 $`(m_3^P-m_3^Q)^2+3(m_2^P-m_2^Q)^2+3
 
 1. **似然的反例。** 起点：$`\log(0.01p+0.99q)\ge\log p-\log100`$。结论：99% 噪声的模型只损失 4.6 nat。
 2. **Fréchet 距离。** 起点：$`\mathbb E\Vert X-Y\Vert^2=\Vert\mu_1-\mu_2\Vert^2+\mathrm{Tr}\,\Sigma_1+\mathrm{Tr}\,\Sigma_2-2\,\mathrm{Tr}\,C`$，对 $`\mathrm{Tr}\,C`$ 用 Cauchy–Schwarz。结论：一维 $`(\mu_1-\mu_2)^2+(\sigma_1-\sigma_2)^2`$；可交换时 $`\Vert\Sigma_1^{1/2}-\Sigma_2^{1/2}\Vert_F^2`$；一般 $`\mathrm{Tr}(\Sigma_1+\Sigma_2-2(\Sigma_1\Sigma_2)^{1/2})`$。
-3. **偏差。** 起点：$`\mathbb E\Vert\hat\mu-\mu_r\Vert^2`$ 展开；$`\sqrt{\sigma^2+e}`$ 二阶展开。结论：$`K=\sigma_g^2+\frac12\sigma_r\sigma_g`$（一维）；$`K`$ 随 $`d^2`$ 与生成分布的尺度增长；对 $`1/N`$ 外推得 FID∞。
+3. **偏差。** 起点：$`\mathbb E\Vert\hat\mu-\mu_r\Vert^2`$ 展开；$`\sqrt{\sigma^2+e}`$ 二阶展开。结论：$`K=\sigma_{\mathrm{gen}}^2+\frac12\sigma_r\sigma_{\mathrm{gen}}`$（一维）；$`K`$ 随 $`d^2`$ 与生成分布的尺度增长；对 $`1/N`$ 外推得 FID∞。
 4. **precision / recall。** 起点：支撑集 ≈ k 近邻球的并集。结论：交换两组样本的角色得到两个数；丢模态降 recall，离流形降 precision。
 5. **高斯假设。** 起点：四成分混合的协方差 = 成分内 + 中心间。结论：同矩不同分布，FD 为零，MMD 不为零。
 6. **CLIP score。** 起点：余弦只看方向。结论：看不见画质；边缘分布指标看不见对齐；外推时饱和。
@@ -801,7 +815,7 @@ $`\mathrm{MMD}^2`$ 的三项相加，得到 $`(m_3^P-m_3^Q)^2+3(m_2^P-m_2^Q)^2+3
 
 本章的推导在正文完整给出。七张图与正文中的 toy 数字由 `scripts/figures/book14_figures.py` 生成（从仓库根目录运行，NumPy，固定随机种子，CPU 上约 10 秒）；脚本开头对 `frechet_distance` 做 §2.6 所述的三个闭式核对。toy 的特征是二维或 32 维坐标本身，不加载任何图像网络；涉及真实模型的数字均引自所列论文。
 
-- Heusel et al., *GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium*, NeurIPS 2017，[arXiv:1706.08500](https://arxiv.org/abs/1706.08500)：§4 “Performance Measure” 式 (6)、图 3、“Model Selection and Evaluation”，附录 A1 式 (7)。
+- Heusel et al., *GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium*, NeurIPS 2017，[arXiv:1706.08500](https://arxiv.org/abs/1706.08500)：Experiments 节 “Performance Measure” 式 (6)、图 3、“Model Selection and Evaluation”，附录 A1 式 (7)。
 - Kynkäänniemi et al., *Improved Precision and Recall Metric for Assessing Generative Models*, NeurIPS 2019，[arXiv:1904.06991](https://arxiv.org/abs/1904.06991)：§2 式 (1)–(2)、图 2–3，§3，§5 式 (3)，附录 A。
 - Dowson & Landau, *The Fréchet distance between multivariate normal distributions*, Journal of Multivariate Analysis 12(3), 1982，DOI 10.1016/0047-259X(82)90077-X。
 - Gelbrich, *On a formula for the L2 Wasserstein metric between measures on Euclidean and Hilbert spaces*, Mathematische Nachrichten 147, 1990。
@@ -810,12 +824,14 @@ $`\mathrm{MMD}^2`$ 的三项相加，得到 $`(m_3^P-m_3^Q)^2+3(m_2^P-m_2^Q)^2+3
 - Sajjadi et al., *Assessing Generative Models via Precision and Recall*, NeurIPS 2018，[arXiv:1806.00035](https://arxiv.org/abs/1806.00035)。
 - Naeem et al., *Reliable Fidelity and Diversity Metrics for Generative Models*, ICML 2020，[arXiv:2002.09797](https://arxiv.org/abs/2002.09797)。
 - Bińkowski et al., *Demystifying MMD GANs*, ICLR 2018，[arXiv:1801.01401](https://arxiv.org/abs/1801.01401)。
-- Jayasumana et al., *Rethinking FID: Towards a Better Evaluation Metric for Image Generation*, CVPR 2024，[arXiv:2401.09603](https://arxiv.org/abs/2401.09603)：§3–§6，表 3。
-- Stein et al., *Exposing Flaws of Generative Model Evaluation Metrics and Their Unfair Treatment of Diffusion Models*, NeurIPS 2023，[arXiv:2306.04675](https://arxiv.org/abs/2306.04675)。
+- Jayasumana et al., *Rethinking FID: Towards a Better Evaluation Metric for Image Generation*, CVPR 2024，[arXiv:2401.09603](https://arxiv.org/abs/2401.09603)：§3.2–§3.3、§4、§5 表 3、§6.1–§6.3。
+- Stein et al., *Exposing Flaws of Generative Model Evaluation Metrics and Their Unfair Treatment of Diffusion Models*, NeurIPS 2023，[arXiv:2306.04675](https://arxiv.org/abs/2306.04675)：§3、§4.2、§5.2。
 - Hessel et al., *CLIPScore: A Reference-free Evaluation Metric for Image Captioning*, EMNLP 2021，[arXiv:2104.08718](https://arxiv.org/abs/2104.08718)：§3、§5。
 - Yuksekgonul et al., *When and Why Vision-Language Models Behave like Bags-of-Words, and What to Do About It?*, ICLR 2023，[arXiv:2210.01936](https://arxiv.org/abs/2210.01936)。
 - Unterthiner et al., *Towards Accurate Generative Models of Video: A New Metric & Challenges*，[arXiv:1812.01717](https://arxiv.org/abs/1812.01717)：§2 式 (1)–(2)，§4.1–§4.3。
-- Carlini et al., *Extracting Training Data from Diffusion Models*, USENIX Security 2023，[arXiv:2301.13188](https://arxiv.org/abs/2301.13188)：§4.1–§4.3、§5–§7。
+- Ge et al., *On the Content Bias in Fréchet Video Distance*, CVPR 2024，[arXiv:2404.12391](https://arxiv.org/abs/2404.12391)。
+- Skorokhodov, Tulyakov & Elhoseiny, *StyleGAN-V: A Continuous Video Generator with the Price, Image Quality and Perks of StyleGAN2*, CVPR 2022，[arXiv:2112.14683](https://arxiv.org/abs/2112.14683)：附录的 FVD 评测细节。
+- Carlini et al., *Extracting Training Data from Diffusion Models*, USENIX Security 2023，[arXiv:2301.13188](https://arxiv.org/abs/2301.13188)：§4.1–§4.3、§5.1、§6 表 1、§7.1。
 - Somepalli et al., *Diffusion Art or Digital Forgery? Investigating Data Replication in Diffusion Models*, CVPR 2023，[arXiv:2212.03860](https://arxiv.org/abs/2212.03860)。
 - Kadkhodaie et al., *Generalization in Diffusion Models Arises from Geometry-Adaptive Harmonic Representations*, ICLR 2024，[arXiv:2310.02557](https://arxiv.org/abs/2310.02557)。
 - Theis, van den Oord & Bethge, *A Note on the Evaluation of Generative Models*, ICLR 2016，[arXiv:1511.01844](https://arxiv.org/abs/1511.01844)。

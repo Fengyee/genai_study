@@ -197,7 +197,7 @@ def fid_bias(path):
         ax[1].plot(0, intercept, marker="*", ms=14, color=colors[name], mec="k", clip_on=False, zorder=5)
     ax[0].set(xscale="log", title="$\\mathbb{E}[\\mathrm{FID}_N]$ 随样本数 N（虚线：$\\mathrm{FID}_\\infty$）",
               xlabel="N (generated samples)", ylabel="FID")
-    ax[1].set(title="对 1/N 是直线：实线为 $\\mathrm{FID}_\\infty+c/N$，星号为拟合截距",
+    ax[1].set(title="对 1/N 是直线：实线为 $\\mathrm{FID}_\\infty+K/N$，星号为拟合截距",
               xlabel="1/N", ylabel="FID", xlim=(-0.0002, 0.0105))
     fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=2, frameon=False)
     fig.savefig(path, dpi=DPI)
