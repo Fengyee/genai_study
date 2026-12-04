@@ -31,7 +31,7 @@ def normal_pdf(x, mean=0.0, std=1.0):
 
 
 def rotation(path):
-    """Left: x_t and V_VP as a rotated basis. Right: conversion gains."""
+    """Left: x_u and V_VP as a rotated basis. Right: conversion gains."""
     fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.6), layout="constrained")
 
     a = ax[0]
@@ -44,7 +44,7 @@ def rotation(path):
         a.annotate("", xy=(x, y), xytext=(0, 0), arrowprops=dict(color=color, **arrow))
     a.text(1.03, -0.02, "$x_0$ 方向", color=C_X0, fontsize=12, va="top", ha="right")
     a.text(0.04, 1.04, r"$\epsilon$ 方向", color=C_EPS, fontsize=12)
-    a.text(al + 0.04, si + 0.03, r"$x_t=\alpha x_0+\sigma\epsilon$", fontsize=12)
+    a.text(al + 0.04, si + 0.03, r"$x_u=\alpha x_0+\sigma\epsilon$", fontsize=12)
     a.text(-si - 0.02, al + 0.05, r"$V_{\mathrm{VP}}=\alpha\epsilon-\sigma x_0$", color=C_V,
            fontsize=12, ha="center")
     arc = np.linspace(0, phi, 50)
@@ -55,7 +55,7 @@ def rotation(path):
     a.text(al / 2, -0.07, r"$\alpha=\cos\varphi$", ha="center", fontsize=10, color=C_REF)
     a.text(-0.04, si, r"$\sigma=\sin\varphi$", ha="right", va="center", fontsize=10, color=C_REF)
     a.set(xlim=(-0.95, 1.6), ylim=(-0.18, 1.25), aspect="equal",
-          title="VP 路径：$(x_t, V_{\\mathrm{VP}})$ 是 $(x_0,\\epsilon)$ 转过 $\\varphi$ 角")
+          title="VP 路径：$(x_u, V_{\\mathrm{VP}})$ 是 $(x_0,\\epsilon)$ 转过 $\\varphi$ 角")
     a.set_xlabel("$x_0$ 的系数")
     a.set_ylabel(r"$\epsilon$ 的系数")
     a.grid(alpha=0.25)
@@ -129,10 +129,10 @@ def edm_precond(path):
     a.semilogx(sigma, c_out, color=C_EPS, lw=2.2, label=r"$c_{\mathrm{out}}$")
     a.semilogx(sigma, c_in, color=C_V, lw=2.2, label=r"$c_{\mathrm{in}}$")
     a.axvline(sigma_data, color=C_REF, lw=1, ls=":")
-    a.text(sigma_data * 1.15, 1.75, r"$\sigma=\sigma_{\mathrm{data}}$", color=C_REF, fontsize=10)
+    a.text(sigma_data * 1.15, 1.75, r"$\bar\sigma=\sigma_{\mathrm{data}}$", color=C_REF, fontsize=10)
     a.text(0.0025, 1.2, "低噪声：输出 ≈ 输入 + 小修正\n（网络在预测噪声）", fontsize=9.5)
     a.text(3.2, 0.62, "高噪声：丢掉输入\n（网络在预测 $x_0$）", fontsize=9.5)
-    a.set(ylim=(-0.05, 2.1), xlabel=r"噪声标准差 $\sigma$", ylabel="系数",
+    a.set(ylim=(-0.05, 2.1), xlabel=r"噪声级 $\bar\sigma$", ylabel="系数",
           title=r"EDM 预条件化系数（$\sigma_{\mathrm{data}}=0.5$）")
     a.legend(fontsize=10, loc="upper right")
     a.grid(alpha=0.25, which="both")
@@ -151,12 +151,12 @@ def edm_precond(path):
         target_std.append(((y - cs * (y + n)) / co).std())
 
     a = ax[1]
-    a.loglog(sigma, np.sqrt(total), color=C_V, lw=1.8, ls="--", label=r"原始输入 $x=y+n$ 的标准差")
+    a.loglog(sigma, np.sqrt(total), color=C_V, lw=1.8, ls="--", label=r"原始输入 $x=x_0+n$ 的标准差")
     a.loglog(sigma, sigma, color=C_EPS, lw=1.8, ls="--", label=r"直接回归噪声 $n$ 时目标的标准差")
     a.loglog(probe, in_std, "o", color=C_V, ms=7, label=r"预条件化后的输入 $c_{\mathrm{in}}x$（实测）")
     a.loglog(probe, target_std, "s", color=C_EPS, ms=5, label=r"预条件化后的目标 $F^\star$（实测）")
     a.axhline(1, color=C_REF, lw=1)
-    a.set(ylim=(1e-3, 1e3), xlabel=r"噪声标准差 $\sigma$", ylabel="每维标准差",
+    a.set(ylim=(1e-3, 1e3), xlabel=r"噪声级 $\bar\sigma$", ylabel="每维标准差",
           title="预条件化前后网络输入与目标的尺度")
     a.legend(fontsize=9.5, loc="upper left")
     a.grid(alpha=0.25, which="both")
@@ -199,12 +199,12 @@ def terminal_snr(path):
             ell = np.log(ab) - np.log1p(-ab)
         a.plot(t, ell, color=color, ls=ls, lw=2, label=label)
     tt = np.linspace(1e-4, 1 - 1e-4, 500)
-    a.plot(tt, 2 * np.log((1 - tt) / tt), color=C_FM, lw=2, label=r"线性路径 $\alpha=1-t,\ \sigma=t$")
+    a.plot(tt, 2 * np.log((1 - tt) / tt), color=C_FM, lw=2, label=r"线性路径 $\alpha_u=1-u,\ \sigma_u=u$")
     sd_end = np.log(sched["sd"][-1] / (1 - sched["sd"][-1]))
     a.annotate(f"SD 终点：$\\log S={sd_end:.2f}$\n$\\sqrt{{\\bar\\alpha_T}}={np.sqrt(sched['sd'][-1]):.4f}$",
                xy=(1.0, sd_end), xytext=(0.52, 4.5), fontsize=10,
                arrowprops=dict(arrowstyle="->", color=C_EPS))
-    a.set(ylim=(-16, 11), xlabel="归一化时间（0 数据端，1 噪声端）", ylabel=r"$\log S$",
+    a.set(ylim=(-16, 11), xlabel="扩散时间 $u$（0 数据端，1 噪声端）", ylabel=r"$\log S$",
           title=r"各噪声日程的 $\log\mathrm{SNR}$ 曲线")
     a.legend(fontsize=9, loc="lower left")
     a.grid(alpha=0.25)
@@ -238,7 +238,7 @@ def rho_lambda(path):
     for (m, sd), color in [((0.0, 1.0), C_FM), ((0.5, 0.6), C_EPS), ((-0.5, 1.0), C_X0)]:
         a.plot(s, normal_pdf(logit, m, sd) / (s * (1 - s)), color=color, lw=2,
                label=f"logit-normal($m={m:+.1f}$, $s={sd:.1f}$)")
-    a.set(xlabel=r"噪声幅度 $\sigma_t$（线性路径；0 数据端，1 噪声端）", ylabel=r"采样密度 $\rho$",
+    a.set(xlabel=r"扩散时间 $u$（线性路径，$\sigma_u=u$；0 数据端，1 噪声端）", ylabel=r"采样密度 $\rho$",
           title="时间步采样密度", ylim=(0, 3.2))
     a.legend(fontsize=9.5)
     a.grid(alpha=0.25)
@@ -247,8 +247,8 @@ def rho_lambda(path):
     ell = np.linspace(-10, 10, 800)
     curves = [
         ("ELBO：常数", np.ones_like(ell), "#222222", ":"),
-        (r"$\epsilon$ 预测 + cosine + 均匀 $t$", 1 / np.cosh(ell / 2), C_EPS, "-"),
-        (r"$v$ 预测 + cosine，或 FM + 均匀 $t$", np.exp(-ell / 2), C_V, "-"),
+        (r"$\epsilon$ 预测 + cosine + 均匀 $u$", 1 / np.cosh(ell / 2), C_EPS, "-"),
+        (r"$v$ 预测 + cosine，或 FM + 均匀 $u$", np.exp(-ell / 2), C_V, "-"),
         ("FM + logit-normal(0,1)（SD3）", normal_pdf(ell, 0, 2) * (1 + np.exp(-ell / 2)) ** 2, C_FM, "-"),
         ("EDM", normal_pdf(ell, 2.4, 2.4) * (np.exp(-ell) + 0.25), C_X0, "-"),
         ("Min-SNR-5 + cosine", np.minimum(1, 5 * np.exp(-ell)) / np.cosh(ell / 2), C_REF, "--"),

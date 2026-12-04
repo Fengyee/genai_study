@@ -237,6 +237,22 @@ def gaussian_table(cs, n=16, n_samples=2000):
     return rows
 
 
+def scaled_mixture_table(ks=(0.05, 0.2, 0.5, 1.0, 1.85, 3.0), n=16, n_samples=4000):
+    """Euler in VP time vs DDIM when the mixture is rescaled by k; errors divided by the data std."""
+    global MU, C
+    mu0, c0 = MU.copy(), C.copy()
+    x_init = initial_noise(n_samples)
+    rows = []
+    for k in ks:
+        MU, C = mu0 * k, c0 * k
+        std = float(np.sqrt((W * (C**2 + MU**2)).sum() - (W * MU).sum() ** 2))
+        ref = reference(x_init, 2000)
+        grid = grid_loglinear(n)
+        rows.append((k, std, mae(euler_t(x_init.copy(), grid)[0], ref) / std, mae(ddim(x_init.copy(), grid)[0], ref) / std))
+    MU, C = mu0, c0
+    return rows
+
+
 def scaled_eps(factor):
     return lambda xbar, sbar: factor * eps_star(xbar, sbar)
 
@@ -266,9 +282,12 @@ if __name__ == "__main__":
         print("steps  " + "  ".join(f"{s:>12s}" for s in SAMPLERS))
         for j, n in enumerate(STEPS):
             print(f"{n:5d}  " + "  ".join(f"{table[(s, gname)][j][1]:12.3e}" for s in SAMPLERS))
-    print("\ndata N(0, c^2), 16 steps, log-uniform grid:  c, Euler in t, DDIM")
+    print("\ndata N(0, c^2), 16 steps, log-uniform grid:  c, Euler in u, DDIM")
     for row in gaussian_table((0.0, 0.03, 0.1, 0.3, 0.5, 1.0, 2.0)):
         print("  %.2f  %.3e  %.3e" % row)
+    print("\nmixture rescaled by k, 16 steps, log-uniform grid:  k, data std, Euler in u / std, DDIM / std")
+    for row in scaled_mixture_table():
+        print("  %.2f  %.3f  %.4f  %.4f" % row)
     for name, eps in (("exact score", eps_star), ("eps scaled by 1.05", scaled_eps(1.05))):
         rows, floor = stochastic_table(eps)
         print(f"\nW1 to data, {name} (sampling floor {floor:.4f}):  NFE, " + ", ".join(rows))

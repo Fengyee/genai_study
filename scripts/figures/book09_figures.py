@@ -50,7 +50,7 @@ def fig_ddim_eta(path):
     for a, eta, color, title in ((ax[0], 0.0, BLUE, r"$\eta=0$（DDIM）：轨迹光滑，由起点唯一决定"),
                                  (ax[1], 1.0, ORANGE, r"$\eta=1$（DDPM 祖先采样）：每步注入新噪声")):
         a.plot(t, paths[eta][:, :14], color=color, lw=1.0, alpha=0.85)
-        a.set(xlabel="时间 $t$（左端是数据）", ylabel="$x_t$", title=title, xlim=(t[-1], t[0]), ylim=(-2.6, 2.6))
+        a.set(xlabel="扩散时间 $u=t/T$（左端是数据）", ylabel="$x_t$", title=title, xlim=(t[-1], t[0]), ylim=(-2.6, 2.6))
         a.invert_xaxis()
     xs = np.linspace(-1.2, 1.2, 1200)
     bins = np.linspace(-1.2, 1.2, 121)
@@ -80,7 +80,7 @@ def fig_coordinates(path):
     t = o.t_of_sbar(grid)
     fig, ax = plt.subplots(1, 3, figsize=(13, 3.9), layout="constrained")
     ax[0].plot(t, xbar * o.alpha_of_t(t)[:, None], color=BLUE, lw=1.0)
-    ax[0].set(xlabel="时间 $t$", ylabel=r"$x=\alpha\bar x$", title="VP 坐标 $(t,x)$：弯曲集中在小 $t$ 一侧")
+    ax[0].set(xlabel="扩散时间 $u$", ylabel=r"$x=\alpha\bar x$", title="VP 坐标 $(u,x)$：弯曲集中在小 $u$ 一侧")
     ax[0].invert_xaxis()
     ax[1].plot(grid, xbar, color=ORANGE, lw=1.0)
     ax[1].set(xlabel=r"$\bar\sigma=\sigma/\alpha$", ylabel=r"$\bar x=x/\alpha$", xlim=(80, 0),
@@ -145,7 +145,7 @@ def fig_exponential(path):
     cs = np.unique(np.concatenate([np.geomspace(0.01, 1.0, 41), np.geomspace(1.0, 3.0, 13)]))
     rows = np.array(o.gaussian_table(cs, n=16))
     fig, ax = plt.subplots(figsize=(6.4, 4.0), layout="constrained")
-    ax.loglog(rows[:, 0], rows[:, 1], color=BLUE, lw=1.8, label="对 VP 方程在 $t$ 上直接 Euler")
+    ax.loglog(rows[:, 0], rows[:, 1], color=BLUE, lw=1.8, label="对 VP 方程在 $u$ 上直接 Euler")
     ax.loglog(rows[:, 0], rows[:, 2], color=ORANGE, lw=1.8, label=r"DDIM（指数积分器一阶）")
     ax.axvline(1.0, color=GRAY, lw=0.8, ls=":")
     ax.text(0.93, 2.2e-4, "$c=1$：VP 轨迹是常数，\n直接 Euler 精确", fontsize=9, va="center", ha="right")
@@ -174,7 +174,7 @@ def fig_grid(path):
     n = 16
     rows = [(r"$\rho=1$（$\bar\sigma$ 均匀）", o.grid_rho(n, 1.0), GRAY), (r"$\rho=3$", o.grid_rho(n, 3.0), GREEN),
             (r"$\rho=7$（EDM）", o.grid_rho(n, 7.0), ORANGE), (r"$\lambda$ 均匀（$\rho\to\infty$）", o.grid_loglinear(n), BLUE),
-            ("VP 线性日程 $t$ 均匀", o.grid_uniform_t(n), PURPLE)]
+            ("VP 线性日程 $u$ 均匀", o.grid_uniform_t(n), PURPLE)]
     for k, (label, g, color) in enumerate(rows):
         ax[1].plot(g, np.full_like(g, -k), "|", color=color, ms=16, mew=1.6)
     ax[1].set_yticks([-k for k in range(len(rows))], [r[0] for r in rows], fontsize=9)
@@ -196,7 +196,7 @@ def fig_grid(path):
 def fig_error_vs_nfe(path):
     """Core figure: endpoint error against NFE for every sampler and grid."""
     table = o.error_table()
-    style = {"euler_t": ("对 VP 方程在 $t$ 上 Euler", GRAY, "v"), "ddim": ("DDIM = DPM-Solver-1", BLUE, "o"),
+    style = {"euler_t": ("对 VP 方程在 $u$ 上 Euler", GRAY, "v"), "ddim": ("DDIM = DPM-Solver-1", BLUE, "o"),
              "heun": ("Heun（EDM）", ORANGE, "s"), "dpm_solver_2": ("DPM-Solver-2", RED, "D"),
              "dpmpp_2m": ("DPM-Solver++(2M)", GREEN, "^")}
     fig, ax = plt.subplots(1, 3, figsize=(14.5, 4.4), layout="constrained")
@@ -212,7 +212,7 @@ def fig_error_vs_nfe(path):
     ax[0].set(xlabel="NFE（网络调用次数）", ylabel="终点平均绝对误差", title=r"各采样器，$\lambda$ 均匀网格")
     ax[0].legend(frameon=False, fontsize=8.5, loc="lower left")
     grids = {"rho1": (r"$\rho=1$", GRAY), "rho3": (r"$\rho=3$", GREEN), "rho7": (r"$\rho=7$", ORANGE),
-             "loglinear": (r"$\lambda$ 均匀", BLUE), "uniform_t": ("$t$ 均匀", PURPLE)}
+             "loglinear": (r"$\lambda$ 均匀", BLUE), "uniform_t": ("$u$ 均匀", PURPLE)}
     for a, name, title in ((ax[1], "ddim", "DDIM 在不同网格上"), (ax[2], "dpmpp_2m", "DPM-Solver++(2M) 在不同网格上")):
         for gname, (label, color) in grids.items():
             nfe, err = np.array(table[(name, gname)]).T
