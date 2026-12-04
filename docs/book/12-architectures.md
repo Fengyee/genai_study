@@ -2,17 +2,19 @@
 
 **先修：** 训练目标是对 $`\epsilon`$、$`x_0`$ 或 $`v`$ 的回归，网络输入输出的尺度约定（[08 参数化与加权](08-parameterization-weighting.md) §2、§5）；条件为什么要注入、有哪几类接口（[10 条件生成与引导](10-conditioning-guidance.md)）；潜空间与 VAE 的下采样倍数（[11 潜空间与 tokenizer](11-latent-tokenizers.md)）。卷积、残差连接、多头注意力默认已知，用到的公式会就地写出。符号见[符号表](../notation.md)。
 
-**本章的记号。** 本章不关心时间方向：网络收到的噪声水平标量统一写 $`t`$，它可以是离散步、扩散时间 $`u`$、流时间或 EDM 的 $`c_{\mathrm{noise}}(\bar\sigma)`$。其余记号本章新引入，全章固定：
+**本章的记号。** 本章不关心时间方向：网络收到的噪声水平标量统一写 $`\tau`$（本章的局部记号），它可以是离散步 $`t`$、扩散时间 $`u`$、流时间 $`t`$ 或 EDM 的 $`c_{\mathrm{noise}}(\bar\sigma)`$；带噪输入相应写 $`x_\tau`$。其余记号本章新引入，全章固定：
 
 | 符号 | 含义 |
 | --- | --- |
 | $`H,W,C`$ | 网络输入（像素或潜变量）的高、宽、通道数 |
 | $`p`$ | patch 边长 |
 | $`L`$ | token 数，$`L=(H/p)(W/p)`$；文本与图像并存时写 $`L_c`$、$`L_x`$ |
-| $`d`$ | token 宽度（hidden size）；$`h`$ 个注意力头，每头 $`d_h=d/h`$ 维 |
+| $`d`$ | token 宽度（hidden size）；$`n_h`$ 个注意力头，每头 $`d_h=d/n_h`$ 维 |
+| $`h`$ | 残差流上的特征：U-Net 里是特征图，Transformer 里是 token 序列 $`h\in\mathbb R^{L\times d}`$ |
 | $`N`$ | 块的个数（深度） |
-| $`e`$ | 条件向量：时间嵌入与类别或池化文本嵌入之和，$`e\in\mathbb R^{d}`$ |
-| $`\gamma,\beta,\alpha`$ | adaLN 的缩放、平移与残差门控（只在 §3、§4 使用，与噪声日程的 $`\alpha_u`$ 无关） |
+| $`\psi(\tau)`$，$`e`$ | 正弦嵌入函数（§2.3）；条件向量 $`e\in\mathbb R^{d}`$：时间嵌入与类别或池化文本嵌入之和 |
+| $`\gamma,\beta,\alpha`$ | adaLN 的缩放、平移与残差门控（只在 §3、§4 使用；这里的 $`\alpha`$ 与噪声日程的 $`\alpha_u`$ 无关，本章不出现后者） |
+| $`\rho`$ | 反向传播中从下游传回来的梯度 $`\partial\mathcal L/\partial(\text{输出})`$（§3.3，与 10 章 §9.3 同） |
 
 ## 本章带走的五件事
 
@@ -28,11 +30,11 @@
 
 ## 1. 动机：回归目标定了，函数族还没定
 
-04–09 章把生成问题化成了一个回归问题：给定带噪样本 $`x_t`$、噪声水平 $`t`$ 和条件 $`c`$，输出 $`\epsilon`$、$`x_0`$ 或 $`v`$ 的条件期望。08 章还定了尺度：经过预条件化，网络的输入和回归目标都是单位量级。到这里为止，“网络”一直是一个黑箱 $`F_\theta(x_t,t,c)`$。在主线图里，本章填的是“怎么学”那一格里的函数族：这个黑箱里面是什么。
+04–09 章把生成问题化成了一个回归问题：给定带噪样本 $`x_\tau`$、噪声水平 $`\tau`$ 和条件 $`c`$，输出 $`\epsilon`$、$`x_0`$ 或 $`v`$ 的条件期望。08 章还定了尺度：经过预条件化，网络的输入和回归目标都是单位量级。到这里为止，“网络”一直是一个黑箱 $`F_\theta(x_\tau,\tau,c)`$。在主线图里，本章填的是“怎么学”那一格里的函数族：这个黑箱里面是什么。
 
 这个回归问题对函数族提了五个要求：
 
-1. **输出与输入同形。** 输出是一张与 $`x_t`$ 同分辨率的图，每个位置都要有精确的数值。分类网络可以一路降采样到一个向量，这里不行。
+1. **输出与输入同形。** 输出是一张与 $`x_\tau`$ 同分辨率的图，每个位置都要有精确的数值。分类网络可以一路降采样到一个向量，这里不行。
 2. **既要全局，也要局部。** 高噪声时要靠整张图的上下文决定“画什么”，低噪声时要逐像素地修细节。
 3. **以噪声水平为条件，且跨度极大。** 同一组权重要在信噪比相差几个数量级的输入上工作，不同噪声水平需要的运算几乎是不同的滤波器（§2.2）。
 4. **以条件 $`c`$ 为条件。** 类别是一个向量，文本是一串 token，接口不同（10 章讲了为什么注入，本章讲块怎么设计）。
@@ -53,14 +55,14 @@ DDPM（2020）的网络是一个 U-Net（Ronneberger et al., 2015；经 PixelCNN
 - **跳连**（skip connection）：编码器在每个分辨率的输出，拼接（concatenate）到解码器同一分辨率的输入上。
 - **自注意力**：只放在低分辨率的几级（§2.5）。
 
-时间 $`t`$ 先变成一个向量 $`e(t)`$（§2.3），送进**每一个**残差块（§2.4）。
+噪声水平 $`\tau`$ 先变成一个向量 $`e(\tau)`$（§2.3），送进**每一个**残差块（§2.4）。
 
 ADM（Dhariwal & Nichol, 2021）在同一骨架上做了一轮系统的消融，定下了此后两年的标准配置。
 
 | 部件 | DDPM（2020） | ADM（2021） |
 | --- | --- | --- |
 | 注意力所在分辨率 | 16×16 | 32×32、16×16、8×8 |
-| 注意力头 | 单头 | 多头，每头 64 通道 |
+| 注意力头 | 单头（ADM §3 对 DDPM 网络的描述） | 多头，每头 64 通道 |
 | 升降采样 | 卷积降采样 / 插值升采样 | BigGAN 式残差块 |
 | 时间与类别进入残差块的方式 | 加到特征上 | 调制 GroupNorm 的 scale 与 shift（AdaGN） |
 | 每级残差块数 | 2 | 2，宽度随分辨率可变 |
@@ -69,15 +71,15 @@ ADM（Dhariwal & Nichol, 2021）在同一骨架上做了一轮系统的消融，
 
 **问题。** 要求 2 说网络既要全局又要局部。能不能更具体：在噪声水平 $`\bar\sigma`$ 下，去噪器对每个空间频率应该做什么？
 
-**设定。** 用 VE 坐标（08 章 §5.1）：$`x_t=x_0+\bar\sigma\epsilon`$。把图像做傅里叶变换，逐频率看。自然图像的功率谱大致按 $`P(f)\propto f^{-2}`$ 衰减（$`f`$ 是空间频率）：低频能量大，高频能量小。白噪声在每个频率上的功率都是 $`\bar\sigma^2`$。
+**设定。** 用 VE 坐标（08 章 §5.1，09 章 §3）：带噪图像是 $`\bar x=x_0+\bar\sigma\epsilon`$，噪声水平就是 $`\bar\sigma`$。把图像做傅里叶变换，逐频率看，$`f`$ 是空间频率（这一小节的 $`f`$ 是局部记号）。自然图像的功率谱大致按 $`P(f)\propto f^{-2}`$ 衰减（Field 1987 对自然图像的测量：振幅谱约按 $`1/f`$、功率谱约按 $`1/f^2`$ 下降）：低频能量大，高频能量小。下面取 $`P(f)=f^{-2}`$，即把图像幅度归一化到 $`f=1`$ 处功率为 1。白噪声在每个频率上的功率都是 $`\bar\sigma^2`$。
 
-**推导：最优线性去噪器。** 在频率 $`f`$ 上找一个标量增益 $`G`$，使 $`\hat x_0(f)=G\,x_t(f)`$ 的均方误差最小。代入 $`x_t=x_0+\bar\sigma\epsilon`$，利用 $`x_0`$ 与 $`\epsilon`$ 独立（交叉项期望为零）、$`\mathbb E\lvert x_0(f)\rvert^2=P(f)`$、$`\mathbb E\lvert\epsilon(f)\rvert^2=1`$：
+**推导：最优线性去噪器。** 在频率 $`f`$ 上找一个标量增益 $`G`$，使 $`\hat x_0(f)=G\,\bar x(f)`$ 的均方误差最小。代入 $`\bar x=x_0+\bar\sigma\epsilon`$，利用 $`x_0`$ 与 $`\epsilon`$ 独立（交叉项期望为零）、$`\mathbb E\lvert x_0(f)\rvert^2=P(f)`$、$`\mathbb E\lvert\epsilon(f)\rvert^2=1`$：
 
 ```math
-\mathbb E\big\lvert Gx_t-x_0\big\rvert^2=\mathbb E\big\lvert (G-1)x_0+G\bar\sigma\epsilon\big\rvert^2=(G-1)^2P(f)+G^2\bar\sigma^2 .
+\mathbb E\big\lvert G\bar x-x_0\big\rvert^2=\mathbb E\big\lvert (G-1)x_0+G\bar\sigma\epsilon\big\rvert^2=(G-1)^2P(f)+G^2\bar\sigma^2 .
 ```
 
-对 $`G`$ 求导并令其为零，$`2(G-1)P+2G\bar\sigma^2=0`$，解得
+这是 $`G`$ 的开口向上的二次函数。对 $`G`$ 求导并令其为零，$`2(G-1)P+2G\bar\sigma^2=0`$，解得
 
 ```math
 G(f)=\frac{P(f)}{P(f)+\bar\sigma^2}.
@@ -90,51 +92,53 @@ G(f)=\frac{P(f)}{P(f)+\bar\sigma^2}.
 **读图。**
 
 - **中图：不同噪声水平需要不同的滤波器。** $`\bar\sigma=0.3`$ 时只有最低的几个频率可信，去噪器要做的是从大尺度结构推断内容，需要覆盖全图的感受野；$`\bar\sigma=0.01`$ 时几乎全频段可信，去噪器只动最高频。降采样正是为前者准备的：在 8×8 的特征图上，一个 3×3 卷积就看到了原图八分之三的边长。这是要求 2 和要求 3 的定量版本。
-- **右图：高频要原样穿过网络。** 网络若预测噪声，$`\bar\sigma\hat\epsilon=x_t-\hat x_0=(1-G)\,x_t`$，增益是 $`1-G`$。在 $`f>f_c`$ 的频段它等于 1：输出的高频就是输入的高频。噪声越大，$`f_c`$ 越低，要原样抄过去的频段越宽。网络若预测 $`x_0`$，情形对称：低噪声时 $`G\approx1`$，几乎全频段照抄。
+- **右图：高频要原样穿过网络。** 网络若预测噪声，$`\bar\sigma\hat\epsilon=\bar x-\hat x_0=(1-G)\,\bar x`$，增益是 $`1-G`$。在 $`f>f_c`$ 的频段它等于 1：输出的高频就是输入的高频。噪声越大，$`f_c`$ 越低，要原样抄过去的频段越宽。网络若预测 $`x_0`$，情形对称：低噪声时 $`G\approx1`$，几乎全频段照抄。
 - **瓶颈装不下高频。** 8×8 的特征图最多表示每幅图 4 个周期的空间频率，更高的频率在降采样时已经无处可放。所以必须有一条不经过瓶颈、接近恒等的通路把高频从输入送到输出，这就是跳连。U 形结构因此有明确分工：瓶颈路径负责 $`f\lt f_c`$ 的内容推断，跳连负责 $`f>f_c`$ 的直通。
 
 以上是线性、平稳高斯信号下的精确结论；真实去噪器是非线性的（它在边缘处不模糊），但“截止频率随噪声移动”和“高频需要直通”这两点保持不变。08 章 §5.3 的 $`c_{\mathrm{skip}}`$ 是同一件事在整个网络外面做了一次：先用一个线性去噪器，网络只学剩下的残差。
 
 **与神经场的类比。** 多分辨率哈希网格（Instant-NGP）把粗层和细层的特征拼起来再解码，粗层管整体形状，细层管细节。U-Net 的跳连是同一种“多分辨率特征拼接”，区别只是各层贡献多少由噪声水平决定。
 
-**推导起点：** 逐频率的标量回归 $`\min_G\mathbb E\lvert Gx_t-x_0\rvert^2`$，$`x_t=x_0+\bar\sigma\epsilon`$。
+**推导起点：** 逐频率的标量回归 $`\min_G\mathbb E\lvert G\bar x-x_0\rvert^2`$，$`\bar x=x_0+\bar\sigma\epsilon`$。
 
 ### 2.3 时间嵌入
 
-**问题。** 网络要以标量 $`t`$ 为条件。直接把 $`t`$ 当一个数喂进去有两个毛病：相邻时间步的输入几乎相同（$`t=500`$ 与 $`t=501`$ 归一化后只差 0.001），而 MLP 对低维输入有频谱偏置，学不出随 $`t`$ 快速变化的函数。这与 NeRF 给坐标加位置编码是同一个问题，解法也相同。
+**问题。** 网络要以标量 $`\tau`$ 为条件。直接把 $`\tau`$ 当一个数喂进去有两个毛病：相邻时间步的输入几乎相同（1000 步的离散模型里，第 500 步与第 501 步归一化后只差 0.001），而 MLP 对低维输入有频谱偏置，学不出随 $`t`$ 快速变化的函数。这与 NeRF 给坐标加位置编码是同一个问题，解法也相同。
 
-**做法。** 取一组按几何级数排开的频率，把 $`t`$ 变成 $`d_e`$ 维向量：
+**做法。** 取一组按几何级数排开的频率，把 $`\tau`$ 变成 $`d_e`$ 维向量：
 
 ```math
-\gamma(t)=\big[\cos(\omega_0t),\ldots,\cos(\omega_{d_e/2-1}t),\ \sin(\omega_0t),\ldots,\sin(\omega_{d_e/2-1}t)\big],\qquad \omega_i=10000^{-i/(d_e/2)} .
+\psi(\tau)=\big[\cos(\omega_0\tau),\ldots,\cos(\omega_{d_e/2-1}\tau),\ \sin(\omega_0\tau),\ldots,\sin(\omega_{d_e/2-1}\tau)\big],\qquad \omega_i=10000^{-i/(d_e/2)} .
 ```
 
-频率从 $`\omega_0=1`$ 降到约 $`10^{-4}`$，波长从 $`2\pi`$ 到约 $`6\times10^4`$：高频维度区分相邻时间步，低频维度区分全局位置。$`\gamma(t)`$ 再过一个两层 MLP 得到时间嵌入 $`e(t)`$，全网络共用。（这一小节的 $`\gamma`$ 是嵌入函数；§3 起 $`\gamma`$ 改指 adaLN 的缩放。）
+频率从 $`\omega_0=1`$ 降到约 $`10^{-4}`$，波长从 $`2\pi`$ 到约 $`6\times10^4`$：高频维度区分相邻时间步，低频维度区分全局位置。$`\psi(\tau)`$ 再过一个两层 MLP 得到时间嵌入 $`e(\tau)`$，全网络共用。
 
 **推导：内积只依赖时间差。** 把内积按频率配对，用 $`\cos a\cos b+\sin a\sin b=\cos(a-b)`$：
 
 ```math
-\gamma(t)\cdot\gamma(t')=\sum_i\big[\cos(\omega_it)\cos(\omega_it')+\sin(\omega_it)\sin(\omega_it')\big]=\sum_i\cos\big(\omega_i(t-t')\big).
+\psi(\tau)\cdot\psi(\tau')=\sum_i\big[\cos(\omega_i\tau)\cos(\omega_i\tau')+\sin(\omega_i\tau)\sin(\omega_i\tau')\big]=\sum_i\cos\big(\omega_i(\tau-\tau')\big).
 ```
 
-右边没有 $`t`$ 本身，只有差 $`t-t'`$。所以这个嵌入诱导的相似度是平移不变的核：$`t=100`$ 与 $`130`$ 的相似度，等于 $`t=900`$ 与 $`930`$ 的相似度。
+右边没有 $`\tau`$ 本身，只有差 $`\tau-\tau'`$。所以这个嵌入诱导的相似度是平移不变的核：$`\tau=100`$ 与 $`130`$ 的相似度，等于 $`\tau=900`$ 与 $`930`$ 的相似度。
 
 ![左：嵌入的 sin 分量热图，横轴时间步，纵轴频率序号，低序号快速振荡，高序号缓慢变化。中：三个不同基准时间的归一化内积随时间差变化的曲线完全重合，零点处为 1，向两侧衰减。右：对数坐标下，标量输入的差随时间差线性增长，而嵌入距离在时间差为 1 时已达到 0.17](../assets/book12-time-embedding.png)
 
 ```python
-def time_embedding(t, dim=256, max_period=10000.0):
+import math, torch
+
+def time_embedding(tau, dim=256, max_period=10000.0):
     half = dim // 2
     omega = torch.exp(-math.log(max_period) * torch.arange(half) / half)   # ω_i
-    angle = t[:, None].float() * omega[None]                              # ω_i · t
-    return torch.cat([angle.cos(), angle.sin()], dim=-1)                  # γ(t)
+    angle = tau[:, None].float() * omega[None]                            # ω_i · τ
+    return torch.cat([angle.cos(), angle.sin()], dim=-1)                  # ψ(τ)
 
-g = time_embedding(torch.tensor([100.0, 130.0, 900.0, 930.0]))
-print(g[0] @ g[1], g[2] @ g[3])        # 72.0219  72.0218：只依赖时间差 30
+emb = time_embedding(torch.tensor([100.0, 130.0, 900.0, 930.0]))
+print(emb[0] @ emb[1], emb[2] @ emb[3])   # 72.0219  72.0218：只依赖差 30
 ```
 
-**适用条件。** 这组频率是为 $`t\in[0,1000]`$ 量级设计的。连续时间模型的 $`t\in[0,1]`$ 要先乘 1000 再嵌入，否则最高频 $`\omega_0=1`$ 在整个区间上只转过 1 弧度，各维几乎是常数（练习 4）。EDM 的 $`c_{\mathrm{noise}}=\tfrac14\ln\bar\sigma`$（08 章 §5）起同样的作用：把跨四个数量级的 $`\bar\sigma`$ 压到嵌入能分辨的范围里。
+**适用条件。** 这组频率是为 $`\tau\in[0,1000]`$ 量级设计的。连续时间模型的 $`u`$ 或流时间 $`t`$ 取值在 $`[0,1]`$，要先乘 1000 再嵌入，否则最高频 $`\omega_0=1`$ 在整个区间上只转过 1 弧度，各维几乎是常数（练习 4）。EDM 的 $`c_{\mathrm{noise}}=\tfrac14\ln\bar\sigma`$（08 章 §5）起同样的作用：把跨四个数量级的 $`\bar\sigma`$ 压到嵌入能分辨的范围里。
 
-**推导起点：** $`\gamma(t)\cdot\gamma(t')`$ 按频率配对，用余弦差角公式。
+**推导起点：** $`\psi(\tau)\cdot\psi(\tau')`$ 按频率配对，用余弦差角公式。
 
 ### 2.4 时间怎样进入残差块
 
@@ -199,7 +203,7 @@ DiT（Peebles & Xie, 2022）的做法是尽量照搬 ViT：把潜变量切成 to
 
 ### 3.1 Patchify：从网格到 token
 
-**做法。** 潜变量 $`z_t\in\mathbb R^{C\times H\times W}`$ 切成不重叠的 $`p\times p`$ 小块，每块的 $`p^2C`$ 个数排成一个向量，过一个线性层映到 $`d`$ 维。token 数为
+**做法。** 带噪潜变量 $`z_\tau\in\mathbb R^{C\times H\times W}`$ 切成不重叠的 $`p\times p`$ 小块，每块的 $`p^2C`$ 个数排成一个向量，过一个线性层映到 $`d`$ 维。token 数为
 
 ```math
 L=\frac{H}{p}\cdot\frac{W}{p}.
@@ -234,12 +238,12 @@ patchify 加线性层等价于一个核与步长都是 $`p`$ 的卷积。维度�
 
 ### 3.2 条件怎样进入块：四种方案
 
-类别条件的 DiT 要把时间 $`t`$ 和类别 $`y`$ 送进网络。两者先各自变成 $`d`$ 维向量（$`t`$ 经 §2.3 的正弦嵌入加两层 MLP，$`y`$ 查嵌入表），相加得到 $`e`$。DiT 比较了四种把它接进块的方式：
+类别条件的 DiT 要把时间 $`\tau`$ 和类别 $`y`$ 送进网络。两者先各自变成 $`d`$ 维向量（$`\tau`$ 经 §2.3 的正弦嵌入加两层 MLP，$`y`$ 查嵌入表），相加得到 $`e`$。DiT 比较了四种把它接进块的方式：
 
 | 方案 | 做法 | 每块参数 | Gflops | FID-50K（40 万步） |
 | --- | --- | --- | --- | --- |
-| In-context | 把 $`t`$、$`y`$ 当成两个额外 token 拼到序列里，块不改 | $`12d^2`$ | 119.37 | 35.24 |
-| Cross-attention | 块里加一层交叉注意力，query 是图像 token，key/value 是 $`t`$、$`y`$ 两个 token | $`16d^2`$ | 137.62 | 26.14 |
+| In-context | 把 $`\tau`$、$`y`$ 当成两个额外 token 拼到序列里，块不改 | $`12d^2`$ | 119.37 | 35.24 |
+| Cross-attention | 块里加一层交叉注意力，query 是图像 token，key/value 是 $`\tau`$、$`y`$ 两个 token | $`16d^2`$ | 137.62 | 26.14 |
 | adaLN | 用 $`e`$ 回归每个 LayerNorm 的 $`\gamma,\beta`$ | $`16d^2`$ | 118.56 | 25.21 |
 | adaLN-Zero | 再回归残差门控 $`\alpha`$，并把回归层零初始化 | $`18d^2`$ | 118.64 | 19.47 |
 
@@ -271,21 +275,23 @@ $`\gamma,\beta`$ 调制支路的输入，$`\alpha`$ 是支路输出加回残差�
 h\leftarrow h+0\odot\mathrm{Attn}(\cdots)=h .
 ```
 
-每个块原样输出输入，$`N`$ 个块叠起来还是恒等：$`h_N=h_0`$，与块内部的注意力和 MLP 权重无关。DiT 还把输出层的线性层零初始化，所以整个网络在初始化时输出恒为零。对 $`\epsilon`$ 预测，这意味着第一步的损失是 $`\mathbb E\Vert\epsilon\Vert^2/D=1`$（$`D`$ 是输出维数），即“预测目标均值”的基线，可以当作一项检查。
+每个块原样输出输入，$`N`$ 个块叠起来还是恒等：$`h_N=h_0`$，与块内部的注意力和 MLP 权重无关。DiT 还把输出层的线性层零初始化（论文 §4 的训练设置），所以整个网络在初始化时输出恒为零。对 $`\epsilon`$ 预测，这意味着第一步的损失是 $`\mathbb E\Vert\epsilon\Vert^2/D=1`$（$`D`$ 是输出维数），即“预测目标均值”的基线，可以当作一项检查。
 
-**推导二：零初始化不会卡住梯度。** 把一条支路写成 $`h'=h+\alpha\odot F_\phi(h)`$，$`\phi`$ 是支路内部的权重，损失记为 $`\mathcal L`$，$`g=\partial\mathcal L/\partial h'`$ 是上游传来的梯度。对两组参数用链式法则：
+**推导二：零初始化不会卡住梯度。** [10 章 §9.3](10-conditioning-guidance.md) 在 ControlNet 的零卷积上推过一般原则：支路输出是两个因子的乘积时，每个因子的梯度正比于另一个因子，所以**只把一个因子置零**，函数值为零而被置零的那个因子梯度非零。adaLN-Zero 是它的又一个实例，这里只做代入，并看它在多层网络里的后果。
+
+把一条支路写成 $`h'=h+\alpha\odot F_\phi(h)`$，$`\phi`$ 是支路内部的权重，损失记为 $`\mathcal L`$，$`\rho=\partial\mathcal L/\partial h'`$ 是从下游传回来的梯度。两个因子是门控 $`\alpha`$ 与支路输出 $`F_\phi(h)`$。对两组参数用链式法则：
 
 ```math
-\frac{\partial\mathcal L}{\partial\alpha}=g\odot F_\phi(h),\qquad \frac{\partial\mathcal L}{\partial\phi}=\Big(\frac{\partial F_\phi}{\partial\phi}\Big)^{\!\top}(\alpha\odot g).
+\frac{\partial\mathcal L}{\partial\alpha}=\rho\odot F_\phi(h),\qquad \frac{\partial\mathcal L}{\partial\phi}=\Big(\frac{\partial F_\phi}{\partial\phi}\Big)^{\!\top}(\alpha\odot\rho).
 ```
 
 在 $`\alpha=0`$ 处：
 
 - $`\partial\mathcal L/\partial\phi=0`$。支路内部的权重暂时收不到梯度。
-- $`\partial\mathcal L/\partial\alpha=g\odot F_\phi(h)`$，不为零：$`F_\phi`$ 是随机初始化的，输出非零。再往前一步，$`\alpha=W_{\mathrm{mod}}\mathrm{SiLU}(e)+b_{\mathrm{mod}}`$，所以 $`\partial\mathcal L/\partial W_{\mathrm{mod}}=(\partial\mathcal L/\partial\alpha)\,\mathrm{SiLU}(e)^\top`$ 也不为零。**权重为零的线性层，梯度等于上游梯度乘以它的输入，输入非零梯度就非零。**
-- 残差流上 $`\partial h'/\partial h=I`$，上游梯度 $`g`$ 原封不动地传给前面每一个块，没有被 $`N`$ 层随机变换扭曲。
+- $`\partial\mathcal L/\partial\alpha=\rho\odot F_\phi(h)`$，不为零：$`F_\phi`$ 是随机初始化的，输出非零。再往前一步，$`\alpha`$ 是 $`W_{\mathrm{mod}}\,\mathrm{SiLU}(e)+b_{\mathrm{mod}}`$ 的一段，这一层本身又是“零权重乘非零输入”，所以 $`\partial\mathcal L/\partial W_{\mathrm{mod}}=(\partial\mathcal L/\partial\alpha)\,\mathrm{SiLU}(e)^\top`$ 也不为零。
+- 残差流上 $`\partial h'/\partial h=I+\partial(\alpha\odot F_\phi)/\partial h=I`$，梯度 $`\rho`$ 原封不动地传给前面每一个块，没有被 $`N`$ 层随机变换扭曲。
 
-于是训练是逐层“解锁”的：门控先离开零，支路内部的权重随后开始收到梯度。把输出层的零初始化也算上，一共三拍：第 0 步只有输出层有梯度（它的权重是零，所以传给它上游的梯度全是零）；第 1 步调制层 $`W_{\mathrm{mod}}`$ 有梯度；第 2 步起注意力与 MLP 有梯度。
+于是训练是逐层“解锁”的：门控先离开零，支路内部的权重随后开始收到梯度。把输出层的零初始化也算上，一共三拍：第 0 步只有输出层有梯度（它的权重是零，所以它传回残差流的梯度全是零）；第 1 步调制层 $`W_{\mathrm{mod}}`$ 有梯度；第 2 步起注意力与 MLP 有梯度。
 
 ![左：初始化时残差流相对输入的偏离。默认初始化的 adaLN 经过 12 个块后偏离约为输入范数的 3 倍，adaLN-Zero 恒为 0。中：adaLN-Zero 前四个优化步里四组参数的梯度范数（对数坐标）。第 0 步只有输出层，第 1 步多了调制层，第 2 步起注意力与 MLP 也有梯度。右：玩具任务上两种初始化的训练损失，各三个种子，adaLN-Zero 下降更快](../assets/book12-adaln-zero.png)
 
@@ -325,9 +331,9 @@ out.pow(2).sum().backward()                      # 推导二：W_mod 的梯度�
 - ResNet 的大批量训练（Goyal et al., 2017）：把每个残差块最后一个 BatchNorm 的缩放系数初始化为零，块在初始化时是恒等。DiT 论文引的就是这一条。
 - Fixup（2019）与 ReZero（2020）：不用归一化层，靠把残差支路初始化为零（或乘一个初值为零的可学标量）训练很深的网络。adaLN-Zero 的 $`\alpha`$ 就是一个由条件决定的、逐通道的 ReZero 门控。
 - 扩散 U-Net：每个残差块最后一个卷积零初始化（§2.4 的代码）。
-- ControlNet（10 章）：控制分支通过零初始化的 1×1 卷积接入冻结的主干。初始时控制分支的贡献为零，主干的输出与没有 ControlNet 时完全相同；零卷积的梯度等于上游梯度乘以它的输入，所以照常训练。这正是推导二的第二条。10 章从“不破坏预训练模型”的角度讲它，这里是它的一般形式。
+- ControlNet（[10 章 §9](10-conditioning-guidance.md)）：控制分支通过零初始化的 1×1 卷积接入冻结的主干，置零的因子是连接层，非零的因子是预训练副本的输出。完整推导与“三种初始化”的对照表在 10 章 §9.3。
 
-**一个要避开的初始化。** 推导二依赖“$`\alpha=0`$ 但 $`F_\phi(h)\ne0`$”。若把支路的最后一层也零初始化，$`\alpha`$ 与 $`F_\phi`$ 同时为零，两边的梯度都含对方这个零因子，参数永远不动（练习 3）。零只能放在乘积的一侧。
+**一个要避开的初始化。** 推导二依赖“$`\alpha=0`$ 但 $`F_\phi(h)\ne0`$”。若把支路的最后一层也零初始化，$`\alpha`$ 与 $`F_\phi`$ 同时为零，两边的梯度都含对方这个零因子，参数永远不动（练习 3；10 章 §9.3 表的第三行）。乘积的两个因子只置零一个。
 
 **推导起点：** $`h'=h+\alpha\odot F_\phi(h)`$ 在 $`\alpha=0`$ 处对 $`\alpha`$ 与 $`\phi`$ 分别求导。
 
@@ -398,10 +404,10 @@ class JointAttention(nn.Module):
 ### 4.3 设计取舍
 
 - **参数翻倍，算力不变。** 双流块的权重是单流的两倍，但每个 token 只经过自己那一套权重，运算量与把 $`L_c+L_x`$ 个 token 送进一个单流块相同（练习 5）。多出来的参数是“每种模态专用”的容量。
-- **SD3 的对比实验**（论文 §5.2.3 与图 4，CC12M）：同一训练设置下，普通 DiT（文本与图像 token 拼接、共用权重）不如 U-ViT；带交叉注意力的 DiT 好于 U-ViT；MMDiT 明显好于两者。给 CLIP 和 T5 再分开用第三套权重只有很小的增益，所以定为两套。
+- **SD3 的对比实验**（论文 §5.2.3 与图 4，CC12M）：同一训练设置下，普通 DiT（文本与图像 token 拼接、共用权重）不如 UViT；带交叉注意力的 DiT（CrossDiT，即 PixArt-α 的块）好于 UViT；MMDiT 明显好于两者。这里的 UViT 是 Hoogeboom et al.（2023，simple diffusion）的 U-Net 与 Transformer 混合结构，不是 §3.4 提到的 Bao et al. 的 U-ViT。给 CLIP 和 T5 再分开用第三套权重只有很小的增益，所以定为两套。
 - **按一个数放大。** SD3 用块数 $`N`$ 参数化整个模型：$`d=64N`$，头数等于 $`N`$。最大的模型 $`N=38`$，$`d=2432`$。每块两条流各有 $`12d^2`$ 的注意力加 MLP 与 $`6d^2`$ 的调制层，$`38\times36\times2432^2\approx8.1\times10^9`$，与论文所说的 8B 相符（理论估算，忽略偏置与首尾层）。
 - **高分辨率下的稳定性。** 模型放大、分辨率升高后，注意力 logits 会随训练增长并导致混合精度训练不稳定。SD3 在做内积之前对 $`Q`$ 和 $`K`$ 各加一个带可学缩放的 RMSNorm（论文 §5.3.2 的 QK-normalization）。
-- **之后的变化（前沿，2024–2025）。** FLUX.1（2024）在若干双流块之后把两种 token 拼成一个序列，改用共享权重的单流块；视频模型里交叉注意力（如 Wan，2025）与联合注意力两种接法并存，见 [18 视频 DiT](18-video-dit.md)。
+- **之后的变化（前沿，2024–2025）。** FLUX.1（2024）在 19 个双流块之后把两种 token 拼成一个序列，改用 38 个共享权重的单流块（官方仓库的模型配置）；视频模型里交叉注意力（如 Wan，2025，文本经 umT5 编码后由每个块的交叉注意力读入）与联合注意力两种接法并存，见 [18 视频 DiT](18-video-dit.md)。
 
 **推导起点：** 两条流各自投影成 $`Q,K,V`$，沿序列拼接，做一次注意力，把 $`A`$ 按模态分成四块。
 
@@ -422,7 +428,7 @@ class JointAttention(nn.Module):
 | 两个 LayerNorm | — | — | $`4d`$ |
 | **合计** | | $`12d^2`$ | $`13d`$ |
 
-头数 $`h`$ 不出现：多头只是把 $`d`$ 维切成 $`h`$ 段分别做内积，不改变投影矩阵的形状。token 数 $`L`$ 也不出现：所有 token 共用同一组权重。主项 $`12d^2`$ 里，注意力占三分之一，MLP 占三分之二。
+头数 $`n_h`$ 不出现：多头只是把 $`d`$ 维切成 $`n_h`$ 段分别做内积，不改变投影矩阵的形状。token 数 $`L`$ 也不出现：所有 token 共用同一组权重。主项 $`12d^2`$ 里，注意力占三分之一，MLP 占三分之二。
 
 带条件的变体在此基础上加：adaLN-Zero 的调制层 $`d\to6d`$ 是 $`6d^2`$（共 $`18d^2`$）；一层交叉注意力是 $`4d^2`$；MMDiT 两条流是 $`2\times18d^2`$。整个模型约为 $`N`$ 乘以每块参数，首尾的嵌入层与输出层在 $`d`$ 较大时可以忽略。
 
@@ -433,14 +439,14 @@ class JointAttention(nn.Module):
 | 步骤 | 矩阵乘法的形状 | FLOPs |
 | --- | --- | --- |
 | $`Q,K,V`$ 投影 | 三次 $`(L\times d)(d\times d)`$ | $`6Ld^2`$ |
-| 注意力分数 $`QK^\top`$ | 每个头 $`(L\times d_h)(d_h\times L)`$，共 $`h`$ 个头 | $`2L^2d_h\cdot h=2L^2d`$ |
-| 加权求和 $`AV`$ | 每个头 $`(L\times L)(L\times d_h)`$，共 $`h`$ 个头 | $`2L^2d`$ |
+| 注意力分数 $`QK^\top`$ | 每个头 $`(L\times d_h)(d_h\times L)`$，共 $`n_h`$ 个头 | $`2L^2d_h\cdot n_h=2L^2d`$ |
+| 加权求和 $`AV`$ | 每个头 $`(L\times L)(L\times d_h)`$，共 $`n_h`$ 个头 | $`2L^2d`$ |
 | 输出投影 $`W_O`$ | $`(L\times d)(d\times d)`$ | $`2Ld^2`$ |
 | MLP 第一层 | $`(L\times d)(d\times4d)`$ | $`8Ld^2`$ |
 | MLP 第二层 | $`(L\times4d)(4d\times d)`$ | $`8Ld^2`$ |
 | **合计** | | $`24Ld^2+4L^2d`$ |
 
-第二、三行用到 $`h\,d_h=d`$：头数在这里也消掉了。没有计入的运算（LayerNorm、softmax、GELU、偏置、残差相加）是 $`O(Ld)`$ 或 $`O(hL^2)`$，与主项之比约为 $`1/d`$ 或 $`1/d_h`$。
+第二、三行用到 $`n_h\,d_h=d`$：头数在这里也消掉了。没有计入的运算（LayerNorm、softmax、GELU、偏置、残差相加）是 $`O(Ld)`$ 或 $`O(n_hL^2)`$，与主项之比约为 $`1/d`$ 或 $`1/d_h`$。
 
 **两项各自的含义。**
 
@@ -547,7 +553,7 @@ DiT 论文最重要的实验不是某个 FID 数字，而是一个 $`4\times3`$ 
 - 参数相同、算力不同：DiT-S/8、S/4、S/2 都是 33M 参数，FID 从 153.60 降到 68.40。
 - 参数不同、算力相近：DiT-S/2（33M，6.06 Gflops）与 DiT-B/4（130M，5.56 Gflops）的 FID 是 68.40 与 68.38。反过来，DiT-XL/8 有 676M 参数但只有 7.39 Gflops，FID 106.41，远不如 130M 参数、23.01 Gflops 的 DiT-B/2（43.47）。
 
-对这 12 个点做对数–对数回归，$`\mathrm{FID}\propto\mathrm{Gflops}^{-0.37}`$，相关系数 $`-0.94`$（本章对表 4 的拟合，只描述 40 万步这一个训练阶段；论文的说法是“强负相关”，没有给系数）。按这条线，算力翻倍，FID 降到约 78%。
+论文正文的说法是“强负相关”，图 8 里标注的相关系数是 $`-0.93`$。本章对表 4 的这 12 个点做对数–对数最小二乘回归，得到 $`\mathrm{FID}\propto\mathrm{Gflops}^{-0.37}`$，$`\log\mathrm{FID}`$ 与 $`\log\mathrm{Gflops}`$ 的相关系数是 $`-0.94`$（`scripts/figures/book12_figures.py` 的输出；只描述 40 万步这一个训练阶段）。按这条线，算力翻倍，FID 降到 $`2^{-0.37}\approx78\%`$。
 
 **为什么是算力而不是参数。** 参数量衡量“模型能存多少”，Gflops 衡量“模型对每个输入做了多少次运算”。减小 patch 不加参数，但让同一组权重在更多、更细的 token 上被调用，并且让注意力在更细的粒度上工作。去噪任务的难度在于逐位置地给出精确数值（§1 的要求 1），在这组实验的范围内，瓶颈是每个输入上的计算量，不是权重的个数。
 
@@ -616,10 +622,10 @@ DiT 论文最重要的实验不是某个 FID 数字，而是一个 $`4\times3`$ 
 论文没有编号公式，按节和图表读。
 
 1. **§3.2 Diffusion Transformer Design Space**（全文核心，两页）。按四个小标题读：*Patchify*（配图 4，对应本章 §3.1）、*DiT block design*（配图 3，四种条件方案，对应 §3.2–§3.3；adaLN-Zero 的动机只有一段，引 Goyal et al. 的那句是关键）、*Model size*（表 1）、*Transformer decoder*（输出层）。
-2. **§5 开头到 “DiT Gflops are critical”**：图 5 是四种条件方案的训练曲线；图 6 是放大模型与减小 patch 的曲线；图 8 是 Gflops 对 FID 的散点图，本章 §6 的依据。
+2. **§5 开头到 “DiT Gflops are critical”**：图 5 是四种条件方案的训练曲线；图 6 是放大模型与减小 patch 的曲线；图 8 是 Gflops 对 FID 的散点图（图内标注相关系数 −0.93），本章 §6 的依据。
 3. **附录 A 的表 4**：12 个模型加四种块的 Gflops、参数量、FID。用本章 §5.4 的算式自己复算一遍。
 4. **§5.2 Scaling Model vs. Sampling Compute**（图 10）：采样算力补不回模型算力。
-5. **§5.1**：两张与已有方法比较的表，知道 256×256 的 2.27 与 512×512 的 3.04 即可。
+5. **§5.1**：表 2、表 3 两张与已有方法比较的表，知道 256×256 的 2.27 与 512×512 的 3.04 即可。
 
 **可以先跳过：** §3.1（DDPM、CFG、LDM 的复述，05、10、11 章已讲）；附录 D（VAE 解码器的消融）；样本图。
 
@@ -633,7 +639,7 @@ DiT 论文最重要的实验不是某个 FID 数字，而是一个 $`4\times3`$ 
 
 1. **§4 Text-to-Image Architecture 与图 2**：先看图 2(a) 的整体数据流和 2(b) 的一个 MM-DiT 块，再读正文。对应本章 §4.2。模型尺寸的参数化（宽度 $`64d`$、头数 $`d`$）也在这一节。
 2. **附录 B.2**：三个文本编码器的输出怎样拼成 $`c_{\mathrm{vec}}\in\mathbb R^{2048}`$ 与 154×4096 的 $`c_{\mathrm{ctxt}}`$。
-3. **§5.2.3 Improved Text-to-Image Backbones 与图 4**：DiT、CrossDiT、U-ViT、MMDiT（两套与三套权重）的对比。对应本章 §4.3。
+3. **§5.2.3 Improved Text-to-Image Backbones 与图 4**：DiT、CrossDiT、UViT（Hoogeboom et al. 的版本）、MMDiT（两套与三套权重）的对比。对应本章 §4.3。
 4. **§5.3.2 Finetuning on High Resolutions**：三个小标题。*QK-Normalization*（图 5）；*Positional Encodings for Varying Aspect Ratios*；*Resolution-dependent shifting of timestep schedules*（式 23，属于 13 章）。
 5. **§5.3.3 与图 8**：放大规律，验证损失与指标的相关性。
 
@@ -648,7 +654,7 @@ DiT 论文最重要的实验不是某个 FID 数字，而是一个 $`4\times3`$ 
 
 ## 9. 练习
 
-**练习 1（推导：交叉注意力的账单）。** 在一个标准块里加一层交叉注意力：query 来自 $`L`$ 个图像 token，key 与 value 来自 $`L_c`$ 个条件 token，宽度都是 $`d`$。求新增的参数量与 FLOPs。DiT 的交叉注意力方案里条件只有 $`t`$ 与 $`y`$ 两个 token，表 4 显示它比 adaLN 多出约 16% 的 Gflops，核对这个数。
+**练习 1（推导：交叉注意力的账单）。** 在一个标准块里加一层交叉注意力：query 来自 $`L`$ 个图像 token，key 与 value 来自 $`L_c`$ 个条件 token，宽度都是 $`d`$。求新增的参数量与 FLOPs。DiT 的交叉注意力方案里条件只有 $`\tau`$ 与 $`y`$ 两个 token，表 4 显示它比 adaLN 多出约 16% 的 Gflops，核对这个数。
 
 <details><summary>提示与答案</summary>
 
@@ -656,7 +662,7 @@ DiT 论文最重要的实验不是某个 FID 数字，而是一个 $`4\times3`$ 
 
 答案：参数是四个 $`d\to d`$ 的线性层，$`4d^2`$。FLOPs：
 
-Q 投影 $`2Ld^2`$，K 与 V 投影 $`4L_cd^2`$，分数矩阵 $`(L\times d_h)(d_h\times L_c)`$ 乘 $`h`$ 个头得 $`2LL_cd`$，加权求和同样 $`2LL_cd`$，输出投影 $`2Ld^2`$。
+Q 投影 $`2Ld^2`$，K 与 V 投影 $`4L_cd^2`$，分数矩阵 $`(L\times d_h)(d_h\times L_c)`$ 乘 $`n_h`$ 个头得 $`2LL_cd`$，加权求和同样 $`2LL_cd`$，输出投影 $`2Ld^2`$。
 
 合计 $`4Ld^2+4L_cd^2+4LL_cd`$。
 
@@ -688,19 +694,19 @@ $`24\cdot4096\cdot1152^2+4\cdot4096^2\cdot1152\approx2.08\times10^{11}`$
 
 答案：支路输出是 $`\alpha\odot F_\phi(h)`$。现在 $`F_\phi(h)=0`$（最后一层权重与偏置为零）且 $`\alpha=0`$。
 
-对 $`\alpha`$ 的梯度是 $`g\odot F_\phi(h)=0`$；
+对 $`\alpha`$ 的梯度是 $`\rho\odot F_\phi(h)=0`$；
 
 对支路最后一层权重的梯度含因子 $`\alpha=0`$，也是零；支路里更靠前的权重同样含因子 $`\alpha`$。
 
-两个因子互相把对方的梯度乘成零，这一点是鞍点，梯度下降不会离开。输出层能学（它的输入 $`h_N=h_0`$ 非零），所以损失会先降到“输出层对 $`h_0`$ 的线性回归”能达到的水平，然后停住。规则是：一条乘积链上只把一个因子置零。DiT 置零的是 $`\alpha`$（调制层）与输出层；扩散 U-Net 置零的是残差块最后一个卷积；ControlNet 置零的是接入主干的 1×1 卷积。
+两个因子互相把对方的梯度乘成零，这一点是鞍点，梯度下降不会离开。输出层能学（它的输入 $`h_N=h_0`$ 非零），所以损失会先降到“输出层对 $`h_0`$ 的线性回归”能达到的水平，然后停住。规则是 10 章 §9.3 的那一条：乘积的两个因子只置零一个。DiT 置零的是 $`\alpha`$（调制层）与输出层；扩散 U-Net 置零的是残差块最后一个卷积；ControlNet 置零的是接入主干的 1×1 卷积。
 
 </details>
 
-**练习 4（诊断：时间嵌入）。** 一个 flow matching 模型的时间 $`t\in[0,1]`$ 被直接送进 §2.3 的 `time_embedding`（没有乘 1000）。训练能跑，但模型在不同噪声水平上的行为区分不开，样本模糊。用嵌入的公式解释，并给出两种修法。
+**练习 4（诊断：时间嵌入）。** 一个 flow matching 模型的流时间 $`t\in[0,1]`$ 被直接当作 $`\tau`$ 送进 §2.3 的 `time_embedding`（没有乘 1000）。训练能跑，但模型在不同噪声水平上的行为区分不开，样本模糊。用嵌入的公式解释，并给出两种修法。
 
 <details><summary>提示与答案</summary>
 
-提示：看最高频 $`\omega_0=1`$ 在 $`t\in[0,1]`$ 上转过多少弧度。
+提示：看最高频 $`\omega_0=1`$ 在 $`\tau\in[0,1]`$ 上转过多少弧度。
 
 答案：角度 $`\omega_it\le\omega_0\cdot1=1`$ 弧度。最高频的一维 $`\cos(t)`$ 在整个区间上只从 1 变到 0.54，
 
@@ -736,7 +742,7 @@ $`L_c\ll L_x`$ 时，(c) 比 (a)、(b) 多出约 $`4L_xd^2`$（多一组投影�
 
 答案：比值是 $`L/(9C)`$，不超过 1 即 $`L\le9C`$。
 
-$`C=512`$ 时 $`L\le4608`$，边长不超过 67，即 64×64 及以下。实际的 U-Net 更保守（32×32 及以下），因为注意力矩阵的内存是 $`hL^2`$，比运算量先成为瓶颈。
+$`C=512`$ 时 $`L\le4608`$，边长不超过 67，即 64×64 及以下。实际的 U-Net 更保守（32×32 及以下），因为注意力矩阵的内存是 $`n_hL^2`$，比运算量先成为瓶颈。
 
 按 §2.2，最高分辨率一级处理的是 $`f>f_c`$ 的高频，这部分的最优运算接近“原样通过”，是局部的；需要全局上下文的是低于 $`f_c`$ 的内容推断，它在低分辨率特征上进行。所以把注意力放在低分辨率既便宜，也正是它该在的地方。DiT 在全分辨率做注意力，是因为潜空间的“全分辨率”已经只有 32×32。
 
@@ -748,12 +754,12 @@ $`C=512`$ 时 $`L\le4608`$，边长不超过 67，即 64×64 及以下。实际�
 
 | 起点 | 推到 |
 | --- | --- |
-| 逐频率 $`\min_G\mathbb E\lvert Gx_t-x_0\rvert^2`$，$`x_t=x_0+\bar\sigma\epsilon`$，$`P(f)\propto f^{-2}`$ | $`G=P/(P+\bar\sigma^2)`$，截止频率 $`f_c=1/\bar\sigma`$；$`\hat\epsilon`$ 的增益是 $`1-G`$ ⇒ 高频要直通（跳连），低频要全局感受野（降采样） |
-| $`\gamma(t)\cdot\gamma(t')`$ 按频率配对 | $`\sum_i\cos(\omega_i(t-t'))`$，只依赖时间差；$`t\in[0,1]`$ 要先乘 1000 |
+| 逐频率 $`\min_G\mathbb E\lvert G\bar x-x_0\rvert^2`$，$`\bar x=x_0+\bar\sigma\epsilon`$，$`P(f)\propto f^{-2}`$ | $`G=P/(P+\bar\sigma^2)`$，截止频率 $`f_c=1/\bar\sigma`$；$`\hat\epsilon`$ 的增益是 $`1-G`$ ⇒ 高频要直通（跳连），低频要全局感受野（降采样） |
+| $`\psi(\tau)\cdot\psi(\tau')`$ 按频率配对 | $`\sum_i\cos(\omega_i(\tau-\tau'))`$，只依赖差 $`\tau-\tau'`$；取值在 $`[0,1]`$ 的时间要先乘 1000 |
 | 时间嵌入 $`e`$ 怎样改变一个残差块 | 相加只给偏置；AdaGN $`y_s\odot\mathrm{GN}(r)+y_b`$ 给每个通道一个随噪声变化的增益 |
 | 一层自注意力对一个残差块：$`2L^2C`$ 对 $`18LC^2`$ | 比值 $`L/(9C)`$ ⇒ 注意力只放在 32×32 及以下 |
 | $`C\times H\times W`$ 切成 $`p\times p`$ 的块 | $`L=(H/p)(W/p)`$，每 token $`p^2C`$ 维；$`p`$ 减半算力至少 4 倍，参数不变 |
-| $`h'=h+\alpha\odot F_\phi(h)`$，$`\alpha=W_{\mathrm{mod}}\mathrm{SiLU}(e)+b_{\mathrm{mod}}`$，$`W_{\mathrm{mod}}=b_{\mathrm{mod}}=0`$ | 每块恒等；$`\partial\mathcal L/\partial\alpha=g\odot F_\phi\ne0`$，$`\partial\mathcal L/\partial\phi=0`$ ⇒ 逐层解锁；ControlNet 零卷积同理；两个零相乘会卡死 |
+| $`h'=h+\alpha\odot F_\phi(h)`$，$`\alpha=W_{\mathrm{mod}}\mathrm{SiLU}(e)+b_{\mathrm{mod}}`$，$`W_{\mathrm{mod}}=b_{\mathrm{mod}}=0`$ | 每块恒等；$`\partial\mathcal L/\partial\alpha=\rho\odot F_\phi\ne0`$，$`\partial\mathcal L/\partial\phi=0`$ ⇒ 逐层解锁；与 ControlNet 零卷积同一个原则（乘积的两个因子只置零一个） |
 | 两条流各自投影成 $`Q,K,V`$，拼接后做一次注意力 | $`A`$ 分四块：$`x\leftarrow x`$、$`x\leftarrow c`$、$`c\leftarrow x`$、$`c\leftarrow c`$；参数 $`2\times`$，FLOPs 不变 |
 | 线性层 $`d_{\mathrm{in}}d_{\mathrm{out}}`$ 个权重；矩阵乘法 $`(m\times n)(n\times k)`$ 是 $`2mnk`$ FLOPs | 每块 $`12d^2`$ 参数（注意力 4、MLP 8），$`24Ld^2+4L^2d`$ FLOPs；adaLN-Zero 再加 $`6d^2`$ |
 | 两项之比 | $`L/(6d)`$；占比 $`L/(L+6d)`$：256² 图像 4%，1024² 图像 37%，视频 80% 以上 |
@@ -761,11 +767,11 @@ $`C=512`$ 时 $`L\le4608`$，边长不超过 67，即 64×64 及以下。实际�
 
 ## 一段话总结
 
-去噪网络要输出与输入同形的精确数值，同时在相差几个数量级的噪声水平上工作。逐频率的最优线性去噪器 $`G=P/(P+\bar\sigma^2)`$ 说明了它要做什么：噪声大时只有低频可信，需要全局上下文推断内容；截止频率以上的成分要近似原样通过。扩散 U-Net 用降采样路径承担前者、用跳连承担后者，时间经正弦嵌入变成向量，再通过调制归一化层的 scale 与 shift 进入每个残差块，注意力因为平方成本只放在低分辨率。潜空间把网格缩小到 32×32 之后，全局注意力处处负担得起，DiT 于是把网络换成标准 Transformer：patchify 成 $`L=(H/p)(W/p)`$ 个 token，$`N`$ 个相同的块，条件经 adaLN-Zero 进入；零初始化使每个块从恒等映射出发，而零权重层的梯度等于上游梯度乘以输入，所以训练照常进行，这与残差网络的零初始化和 ControlNet 的零卷积是同一个技巧。文本这类逐 token 的条件要靠注意力注入，MMDiT 让文本与图像各用一套权重、在一次联合注意力里双向交换信息，参数翻倍而算力不变。一个块有 $`12d^2`$ 个参数、$`24Ld^2+4L^2d`$ FLOPs，注意力矩阵项占比 $`L/(L+6d)`$，在 256×256 的图像上只有 4%，到高分辨率图像和视频才成为主导。DiT 的核心实验结论是 FID 跟着 Gflops 走而不是参数量；结构统一、放大可预测、token 作为通用接口，是这个领域从 U-Net 走向 Transformer 的原因。
+去噪网络要输出与输入同形的精确数值，同时在相差几个数量级的噪声水平上工作。逐频率的最优线性去噪器 $`G=P/(P+\bar\sigma^2)`$ 说明了它要做什么：噪声大时只有低频可信，需要全局上下文推断内容；截止频率以上的成分要近似原样通过。扩散 U-Net 用降采样路径承担前者、用跳连承担后者，时间经正弦嵌入变成向量，再通过调制归一化层的 scale 与 shift 进入每个残差块，注意力因为平方成本只放在低分辨率。潜空间把网格缩小到 32×32 之后，全局注意力处处负担得起，DiT 于是把网络换成标准 Transformer：patchify 成 $`L=(H/p)(W/p)`$ 个 token，$`N`$ 个相同的块，条件经 adaLN-Zero 进入；零初始化使每个块从恒等映射出发，而乘积里只有门控这一个因子被置零，它的梯度正比于非零的支路输出，所以训练照常进行，这与残差网络的零初始化和 ControlNet 的零卷积是同一个技巧。文本这类逐 token 的条件要靠注意力注入，MMDiT 让文本与图像各用一套权重、在一次联合注意力里双向交换信息，参数翻倍而算力不变。一个块有 $`12d^2`$ 个参数、$`24Ld^2+4L^2d`$ FLOPs，注意力矩阵项占比 $`L/(L+6d)`$，在 256×256 的图像上只有 4%，到高分辨率图像和视频才成为主导。DiT 的核心实验结论是 FID 跟着 Gflops 走而不是参数量；结构统一、放大可预测、token 作为通用接口，是这个领域从 U-Net 走向 Transformer 的原因。
 
 ## 来源
 
-- Peebles, Xie, *Scalable Diffusion Models with Transformers*, ICCV 2023，[arXiv:2212.09748](https://arxiv.org/abs/2212.09748)：§3.2（patchify、四种块、adaLN-Zero、输出层），§4（初始化），§5 与图 5、6、8，§5.1，§5.2 与图 10，表 1，附录 A 的表 4，表 6。
+- Peebles, Xie, *Scalable Diffusion Models with Transformers*, ICCV 2023，[arXiv:2212.09748](https://arxiv.org/abs/2212.09748)：§3.2（patchify、四种块、adaLN-Zero、输出层），§4（训练设置，含输出层零初始化），§5 与图 5、6、8，§5.1，§5.2 与图 10，表 1，附录 A 的表 4，表 6。
 - Esser et al., *Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*, ICML 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)：§4 与图 2（MM-DiT），§5.2.3 与图 4，§5.3.2（QK-normalization、位置编码、式 23），§5.3.3 与图 8，附录 B.2。
 - Dhariwal, Nichol, *Diffusion Models Beat GANs on Image Synthesis*, NeurIPS 2021，[arXiv:2105.05233](https://arxiv.org/abs/2105.05233)：§3、§3.1，表 1–3。
 - Bao et al., *All are Worth Words: A ViT Backbone for Diffusion Models*, CVPR 2023，[arXiv:2209.12152](https://arxiv.org/abs/2209.12152)：§3.1 与图 1、2。
@@ -774,6 +780,8 @@ $`C=512`$ 时 $`L\le4608`$，边长不超过 67，即 64×64 及以下。实际�
 - Ronneberger, Fischer, Brox, *U-Net*, MICCAI 2015，[arXiv:1505.04597](https://arxiv.org/abs/1505.04597)。Perez et al., *FiLM*, AAAI 2018，[arXiv:1709.07871](https://arxiv.org/abs/1709.07871)。Vaswani et al., *Attention Is All You Need*, NeurIPS 2017，[arXiv:1706.03762](https://arxiv.org/abs/1706.03762)（正弦位置编码）。Dosovitskiy et al., *An Image is Worth 16x16 Words*, ICLR 2021，[arXiv:2010.11929](https://arxiv.org/abs/2010.11929)。
 - Goyal et al., *Accurate, Large Minibatch SGD*, 2017，[arXiv:1706.02677](https://arxiv.org/abs/1706.02677)。Zhang, Dauphin, Ma, *Fixup Initialization*, ICLR 2019，[arXiv:1901.09321](https://arxiv.org/abs/1901.09321)。Bachlechner et al., *ReZero is All You Need*, 2020，[arXiv:2003.04887](https://arxiv.org/abs/2003.04887)。
 - Nichol, Dhariwal, *Improved DDPM*, ICML 2021，[arXiv:2102.09672](https://arxiv.org/abs/2102.09672)（可学方差）。Rombach et al., *Latent Diffusion*, CVPR 2022，[arXiv:2112.10752](https://arxiv.org/abs/2112.10752)。Ma et al., *SiT*, ECCV 2024，[arXiv:2401.08740](https://arxiv.org/abs/2401.08740)。Karras et al., *Analyzing and Improving the Training Dynamics of Diffusion Models*（EDM2），CVPR 2024，[arXiv:2312.02696](https://arxiv.org/abs/2312.02696)。Su et al., *RoFormer*, 2021，[arXiv:2104.09864](https://arxiv.org/abs/2104.09864)。
+- Field, *Relations between the statistics of natural images and the response properties of cortical cells*, J. Opt. Soc. Am. A 4(12), 2379–2394, 1987，[doi:10.1364/JOSAA.4.002379](https://doi.org/10.1364/JOSAA.4.002379)（图 8：自然图像功率谱约按 $`1/f^2`$ 下降）。
+- Hoogeboom, Heek, Salimans, *simple diffusion*, ICML 2023，[arXiv:2301.11093](https://arxiv.org/abs/2301.11093)（SD3 对比实验里的 UViT）。FLUX.1 的块数取自官方仓库 black-forest-labs/flux 的 `src/flux/util.py` 与 `model.py`（2024）。Wan，[arXiv:2503.20314](https://arxiv.org/abs/2503.20314)（2025，§4.2 的文本交叉注意力）。
 
 图与数字：`scripts/figures/book12_figures.py`（结构示意图与解析图；§6 的散点取自 DiT 表 4）、`scripts/figures/book12_adaln_zero.py`（§3.3 的玩具实验，固定种子）、`scripts/figures/book12_snippets.py`（正文代码块及其引用的数字，CPU 数秒）。动手实验：小型卷积 U-Net 上的条件 flow matching 见[实践章节 07](../chapters/07-image-flow-lab.md)，其中时间与类别以拼接通道的方式输入，可以对照 §2.4 改成 scale/shift 调制。形状级的细节见阅读卡[从空间网格到 Transformer](../readings/spatial-tokens-and-position.md)与[条件怎样进入生成网络](../readings/conditioning-attention.md)。
 

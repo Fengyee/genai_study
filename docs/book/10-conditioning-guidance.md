@@ -34,7 +34,7 @@
 
 实际的条件模型按 $`w=1`$（下文的记号，即不引导）采样，样本常常是“大致对，但不够好”：ImageNet 上类别特征不鲜明，文生图里与提示词若即若离。原因在模型一侧。去噪回归是一种覆盖质量的目标：真实分布有质量的地方模型都要给出质量，容量和训练不足时，多出来的误差表现为把质量摊到模式之间和模式外围的低密度区。真实图像分布在那些地方几乎为零，所以落在那里的样本看起来就是坏样本。
 
-其他模型族各有一个“牺牲多样性换质量”的旋钮：GAN 的截断技巧缩小潜变量的范围，自回归模型降低采样温度。扩散模型没有现成的对应物：把每步噪声调小或把 score 整体放大，得到的是一条与训练不自洽的反向过程（[04 章](04-score-langevin.md)练习 D：噪声系数偏小等价于从 $`p^2`$ 采样），ADM 附录 G 试过这种“降温”，效果不如人意。
+其他模型族各有一个“牺牲多样性换质量”的旋钮：GAN 的截断技巧缩小潜变量的范围，自回归模型降低采样温度。扩散模型没有现成的对应物：把每步噪声调小或把 score 整体放大，得到的是一条与训练不自洽的反向过程（[04 章](04-score-langevin.md)练习 D：噪声系数偏小等价于从 $`p^2`$ 采样），ADM 附录 G（Reduced Temperature Sampling）试过两种“降温”，把每步噪声乘一个小于 1 的系数，或把 $`\epsilon_\theta`$ 除以它：两者在评价指标上都没有实质提升，低温样本模糊、平滑。
 
 **引导（guidance）就是扩散模型的这个旋钮**：采样时把方向从 $`\nabla\log p_u(x\mid c)`$ 改成更偏向“像 $`c`$”的方向。它有两个作用，后面会分开看：让条件更强地体现出来，以及把样本拉回高密度区。
 
@@ -51,7 +51,7 @@
 
 类 $`c`$ 内部大模式占 0.6、小模式占 0.4；小模式紧挨着另一类的一个宽团，这是后面“多样性损失”发生的地方。路径取线性路径 $`\alpha_u=1-u`$、$`\sigma_u=u`$。高斯混合加噪后仍是高斯混合，所以条件与无条件的 score、$`\hat x_0`$ 都有闭式（[09 章 §1.2](09-samplers.md) 的 oracle 推广到二维）。本章所有采样用的都是**精确的** score，看到的现象全部来自引导本身，与网络误差无关。采样器是 400 步 DDIM。
 
-**一维高斯对。** 无条件分布 $`\mathcal N(0,1)`$，条件分布 $`\mathcal N(\mu,c^2)`$，$`c\lt 1`$。这是线性高斯模型里“观测到 $`c`$ 之后的后验”的一般形状。它简单到引导采样的终点分布可以写出闭式，用在 [§4](#4-锐化分布的解释对在哪里错在哪里)。
+**一维高斯对。** 无条件分布 $`\mathcal N(0,1)`$，条件分布 $`p(x_0\mid c)=\mathcal N(\mu,c^2)`$，$`c\lt 1`$：这个例子里条件就是一个数，直接用它的字母 $`c`$ 记条件分布的标准差，$`c^w`$ 一类的式子里 $`c`$ 都是这个标准差。这是线性高斯模型里“观测到 $`c`$ 之后的后验”的一般形状。它简单到引导采样的终点分布可以写出闭式，用在 [§4](#4-锐化分布的解释对在哪里错在哪里)。
 
 代码在 `scripts/figures/book10_toy.py`，正文数字由 `scripts/figures/book10_figures.py` 打印。
 
@@ -98,14 +98,14 @@ $`w=1`$ 是精确的条件 score。换成噪声预测，用 $`\epsilon=-\sigma_u
 
 $`w\gt 1`$ 在分布上的含义：$`\tilde s`$ 是 $`\log\big(p_u(x)\,p_u(c\mid x)^w\big)`$ 的梯度。$`p(c\mid x)^w`$ 归一化后比 $`p(c\mid x)`$ 更尖：分类器有把握的区域被进一步抬高，模棱两可的区域被压低。ADM 的经验是 $`w=1`$ 时样本的类别特征很弱，要把分类器梯度放大若干倍才得到类别一致的样本（原文图 3：无条件模型加分类器，强度从 1 提到 10，FID 从 33.0 降到 12.0）。
 
-**随机采样器里的写法。** 祖先采样每步从高斯 $`\mathcal N(\mu,\Sigma)`$ 采样（[05 章](05-ddpm.md)）。条件化的一步正比于“无条件一步 × 分类器”（ADM 式 (2)）。$`\Sigma`$ 很小，分类器的对数概率在这个高斯的范围内近似线性，在 $`\mu`$ 处做一阶 Taylor 展开，记 $`g=\nabla_x\log p_\phi(c\mid x)\vert_{x=\mu}`$：
+**随机采样器里的写法。** 祖先采样每步从高斯 $`\mathcal N(\mu,\Sigma)`$ 采样（[05 章](05-ddpm.md)）。条件化的一步正比于“无条件一步 × 分类器”（ADM 式 (2)）。$`\Sigma`$ 很小，分类器的对数概率在这个高斯的范围内近似线性，在 $`\mu`$ 处做一阶 Taylor 展开 $`\log p_\phi(c\mid x)\approx\log p_\phi(c\mid\mu)+(x-\mu)^\top\kappa`$，其中 $`\kappa=\nabla_x\log p_\phi(c\mid x)\vert_{x=\mu}`$（ADM 原文记作 $`g`$；本书的 $`g`$ 留给生成映射）：
 
 ```math
-\log\big[\mathcal N(x;\mu,\Sigma)\,p_\phi(c\mid x)\big]\approx-\tfrac12(x-\mu)^\top\Sigma^{-1}(x-\mu)+(x-\mu)^\top g+C
-=-\tfrac12(x-\mu-\Sigma g)^\top\Sigma^{-1}(x-\mu-\Sigma g)+C' .
+\log\big[\mathcal N(x;\mu,\Sigma)\,p_\phi(c\mid x)\big]\approx-\tfrac12(x-\mu)^\top\Sigma^{-1}(x-\mu)+(x-\mu)^\top\kappa+C
+=-\tfrac12(x-\mu-\Sigma\kappa)^\top\Sigma^{-1}(x-\mu-\Sigma\kappa)+C' .
 ```
 
-第二个等号是配方：把 $`(x-\mu)^\top g`$ 吸收进二次型，多出来的 $`\tfrac12g^\top\Sigma g`$ 不含 $`x`$，并入常数。所以条件化的一步仍是高斯，方差不变，均值平移 $`\Sigma g`$（ADM 式 (10)）；带强度的版本是 $`\mathcal N(\mu+w\Sigma g,\Sigma)`$（ADM Algorithm 1）。
+第二个等号是配方：展开右边的二次型，交叉项 $`2\cdot\tfrac12(x-\mu)^\top\Sigma^{-1}\Sigma\kappa=(x-\mu)^\top\kappa`$ 正是左边的线性项，多出来的 $`-\tfrac12\kappa^\top\Sigma\kappa`$ 不含 $`x`$，并入常数。所以条件化的一步仍是高斯，方差不变，均值平移 $`\Sigma\kappa`$（ADM 式 (10)）；带强度的版本是 $`\mathcal N(\mu+w\Sigma\kappa,\Sigma)`$（ADM Algorithm 1）。
 
 ### 2.3 代码：在 toy 上核对分解式
 
@@ -226,9 +226,21 @@ def cfg_training_step(net, x0, c, null_token, p_drop=0.1):
 
 ### 3.4 代码：引导采样
 
+§1.3 的二维混合上，两个分支的 $`\hat x_0`$ 都有闭式（`x0_hat`），其余就是 CFG 公式加一个 DDIM 步。
+
 ```python
 import numpy as np
-from book10_toy import x0_hat, COND, ALL            # 混合分布的精确 E[x_0 | x_u]
+MU = np.array([[-1.2, 0.0], [0.55, 0.75], [1.3, 0.55], [0.1, -1.1]])       # 四个团的中心
+STD, PI = np.array([0.30, 0.30, 0.45, 0.30]), np.array([0.30, 0.20, 0.35, 0.15])
+COND, ALL = np.array([True, True, False, False]), np.ones(4, bool)         # 类 c 的成分；全部成分
+
+def x0_hat(x, al, si, mask):                          # 混合分布的精确 E[x_0 | x_u = x]
+    mu, c2 = MU[mask], STD[mask] ** 2
+    var = al**2 * c2 + si**2                          # 每个成分加噪后的方差
+    diff = x[:, None] - al * mu
+    r = PI[mask] / var * np.exp(-(diff**2).sum(-1) / (2 * var))            # 各成分的后验权重
+    post = mu + (al * c2 / var)[:, None] * diff       # 给定成分后的 E[x_0 | x_u]
+    return (r[..., None] * post).sum(1) / r.sum(1, keepdims=True)
 
 def cfg_sample(n, w, steps=400, seed=0):
     x = np.random.default_rng(seed).standard_normal((n, 2))   # u=1：纯噪声
@@ -241,6 +253,10 @@ def cfg_sample(n, w, steps=400, seed=0):
         eps = (x - al * x0) / si                              # 对应的 \tilde\epsilon
         x = (1 - u_next) * x0 + u_next * eps                  # DDIM 步，eta = 0
     return x
+
+for w in (1, 4):                                              # 离小模式中心更近的样本比例
+    x = cfg_sample(20000, w)
+    print(w, (((x[:, None] - MU[:2]) ** 2).sum(-1).argmin(1) == 1).mean())   # 0.40, 0.03
 ```
 
 每步两次网络调用（实现中把两个分支拼成一个 batch），所以 CFG 把采样成本翻倍。把两次调用蒸馏成一次、让网络直接以 $`w`$ 为输入，是引导蒸馏（Meng et al. 2022；FLUX.1 的 guidance-distilled 版本属于这一类），见 [15 章](15-trajectory-distillation.md)。
@@ -327,15 +343,23 @@ $`P`$ 是 $`\tilde p_{\bar\sigma}`$ 的精度（方差的倒数），$`m`$ 是�
 =c^{\,w}\Big(\frac{1+\Sigma^2}{c^2+\Sigma^2}\Big)^{w/2}\ \xrightarrow{\ \Sigma\to\infty\ }\ \boxed{\,c^{\,w}\,}
 ```
 
-恢复单位（无条件标准差 $`s_\varnothing`$，条件标准差 $`s_c`$）后是 $`s_c^{\,w}s_\varnothing^{\,1-w}`$，即
+上面把无条件标准差取成了 1。一般情形记无条件、条件标准差为 $`\varsigma_\varnothing`$、$`\varsigma_c`$，把 $`\bar x`$ 与 $`\bar\sigma`$ 同除以 $`\varsigma_\varnothing`$ 就回到上面的设定（$`c=\varsigma_c/\varsigma_\varnothing`$），终点标准差是 $`\varsigma_\varnothing\,c^{w}=\varsigma_c^{\,w}\varsigma_\varnothing^{\,1-w}`$，即
 
 ```math
-\log\mathrm{std}_{\mathrm{ODE}}=\log s_\varnothing+w\,(\log s_c-\log s_\varnothing).
+\log\mathrm{std}_{\mathrm{ODE}}=\log\varsigma_\varnothing+w\,(\log\varsigma_c-\log\varsigma_\varnothing).
 ```
 
 **引导 ODE 对标准差的对数做了与 CFG 公式同形的线性外推。** $`w=0`$ 给出无条件的宽度，$`w=1`$ 给出条件的宽度，$`w\gt1`$ 按几何级数继续收窄。
 
-三个答案放在一起（$`c=0.5`$，$`\mu=1`$；引导 SDE 的方差是练习 1，各列的均值由同一个线性方程积分得到）：
+**终点的均值。** 对同一个线性 ODE 取期望，均值 $`M(\bar\sigma)=\mathbb E[\bar x]`$ 满足 $`dM/d\bar\sigma=\bar\sigma P\,(M-m)`$。记缩放因子 $`\varphi(\bar\sigma)=\exp\int_0^{\bar\sigma}rP(r)\,dr=\big(\tfrac{c^2+\bar\sigma^2}{c^2}\big)^{w/2}(1+\bar\sigma^2)^{-(w-1)/2}`$，它满足 $`\varphi'=\bar\sigma P\varphi`$，所以 $`\tfrac{d}{d\bar\sigma}(M/\varphi)=-\bar\sigma P\,m/\varphi`$（积分因子法）。从 $`\Sigma`$ 积到 0，起点项 $`M(\Sigma)/\varphi(\Sigma)=0`$（起点均值为零），代入 $`P\,m=w\mu/(c^2+\bar\sigma^2)`$ 并令 $`r=\bar\sigma^2`$：
+
+```math
+M_{\mathrm{ODE}}=\int_0^\infty\frac{\bar\sigma\,P\,m}{\varphi}\,d\bar\sigma=\frac{w\mu\,c^{w}}{2}\int_0^\infty(c^2+r)^{-w/2-1}(1+r)^{(w-1)/2}\,dr .
+```
+
+$`w=1`$ 时积分是 $`2/c`$，$`M=\mu`$；$`w=3`$ 时被积函数是 $`(1+r)(c^2+r)^{-5/2}`$，积出来 $`M=\mu\,(1+2c^2)`$，$`c=0.5`$ 时为 $`1.5\mu`$。引导 SDE 的漂移是 ODE 的两倍并且每步注入噪声，均值与方差的算法相同，留作练习 1。
+
+三个答案放在一起（$`c=0.5`$，$`\mu=1`$）：
 
 | $`w`$ | 真实条件（均值, 标准差） | 锐化分布 $`\tilde p_0`$ | 引导 SDE 终点 | 引导 ODE 终点 |
 | ---: | --- | --- | --- | --- |
@@ -344,7 +368,7 @@ $`P`$ 是 $`\tilde p_{\bar\sigma}`$ 的精度（方差的倒数），$`m`$ 是�
 | 3 | 1.00, 0.500 | 1.20, 0.316 | 1.31, 0.258 | 1.50, 0.125 |
 | 5 | 1.00, 0.500 | 1.25, 0.250 | 1.33, 0.192 | 1.50, 0.031 |
 
-![一维高斯例子。左：w=3 时五条密度曲线，无条件分布最宽，条件分布以 1 为中心，锐化分布、引导 SDE 输出、引导 ODE 输出依次更窄并向右偏，ODE 输出是位于 1.5 的尖峰。中：终点标准差随 w 的变化（对数纵轴），条件分布恒为 0.5，锐化分布与 SDE 输出缓慢下降，ODE 输出沿直线 c 的 w 次方下降到 0.004。右：终点均值随 w 的变化，条件分布恒为 1，锐化分布升到 1.28，SDE 输出升到 1.33，ODE 输出升到约 1.5](../assets/book10-gaussian-closed-form.png)
+![一维高斯例子。左：w=3 时五条密度曲线，无条件分布最宽，条件分布以 1 为中心，锐化分布、引导 SDE 输出、引导 ODE 输出依次更窄并向右偏，ODE 输出是位于 1.5 的尖峰。中：终点标准差随 w 的变化（对数纵轴），条件分布恒为 0.5，锐化分布与 SDE 输出缓慢下降，ODE 输出沿直线 c 的 w 次方下降到 0.004。右：终点均值随 w 的变化，条件分布恒为 1，锐化分布升到 1.28，SDE 输出升到 1.33，ODE 输出在 w 约为 4 处升到约 1.52 的峰值，w=8 时回落到 1.43](../assets/book10-gaussian-closed-form.png)
 
 三件事从这张表读出来：
 
@@ -352,12 +376,27 @@ $`P`$ 是 $`\tilde p_{\bar\sigma}`$ 的精度（方差的倒数），$`m`$ 是�
 2. 同一个引导 score，ODE 与 SDE 的终点分布不同。不引导时两者终点相同（06 章），靠的正是“score 来自同一个加噪过程”这个前提；前提不成立，等价性也就没有了。
 3. 采样得到的分布比锐化分布**更窄、偏得更远**。每个噪声水平都把分布朝 $`\tilde p_{\bar\sigma}`$ 收一次，收缩因子沿轨迹相乘；而高噪声处 $`\tilde p_{\bar\sigma}`$ 的均值 $`m(\bar\sigma)`$ 在 $`w\mu`$ 附近（$`\bar\sigma\to\infty`$ 时 $`P\to1/\bar\sigma^2`$，$`m\to w\mu`$），轨迹先被拉向那里。这个均值外推是 §6 的主题。
 
+闭式可以用数值积分核对：直接沿 $`\bar\sigma`$ 从大到小积分均值与方差的方程（ODE 的方差方程是 $`dV/d\bar\sigma=2\bar\sigma PV`$，SDE 的见练习 1）。
+
 ```python
-from book10_toy import gaussian_three_answers, gaussian_numeric
-c, w = 0.5, 3.0
-print((w / c**2 + 1 - w) ** -0.5, c**w)        # 0.316  0.125：锐化分布与引导 ODE 的标准差
-print(gaussian_numeric(w, c))                  # (1.5, 0.125)：直接积分引导 ODE 的矩方程，核对闭式
-print(gaussian_three_answers(w, c)["sde"])     # (1.3125, 0.258)：引导 SDE 的终点
+import numpy as np
+c, mu, w = 0.5, 1.0, 3.0
+P  = lambda s: w / (c**2 + s**2) + (1 - w) / (1 + s**2)       # 引导 score 的精度 P(σ̄)
+Pm = lambda s: w * mu / (c**2 + s**2)                         # P·m
+print((w / c**2 + 1 - w) ** -0.5, c**w)                       # 0.316  0.125：锐化分布与引导 ODE 的标准差
+
+def endpoint(k):                      # k=1：引导 ODE；k=2：引导 SDE。从 σ̄=1e4 积到 0
+    s = np.geomspace(1e4, 1e-6, 400001)
+    m, V = 0.0, 1 + s[0] ** 2                                 # 起点：无条件边缘 N(0, 1+Σ²)
+    for a, b in zip(s[:-1], s[1:]):
+        h, sm = b - a, (a + b) / 2                            # 中点法
+        m_half = m + h / 2 * k * a * (P(a) * m - Pm(a))
+        V_half = V + h / 2 * (2 * k * a * P(a) * V - (k - 1) * 2 * a)
+        m += h * k * sm * (P(sm) * m_half - Pm(sm))           # dm/dσ̄ = kσ̄(P m − P·m)
+        V += h * (2 * k * sm * P(sm) * V_half - (k - 1) * 2 * sm)   # dV/dσ̄ = 2kσ̄PV − (k−1)·2σ̄
+    return round(float(m), 3), round(float(V**0.5), 3)
+
+print(endpoint(1), endpoint(2))       # (1.5, 0.125) (1.312, 0.258)
 ```
 
 ### 4.4 二维混合上的同一件事
@@ -387,7 +426,7 @@ Bradley 与 Nakkiran（2024）对此给出了一般性的刻画：CFG 配 DDPM �
 - **模式内部：收窄。** §4.3 的 $`c^w`$。图像上对应细节更确定、纹理更“干净”。
 - **整体：朝远离其他条件的方向平移。** 大模式中心从 $`-1.20`$ 移到 $`-1.77`$，已经在真实条件分布的外围。这一点在 §6 展开。
 
-这是一条真正的权衡曲线。CFG 原论文在 ImageNet 64×64 上扫描引导强度：FID（同时惩罚质量差与覆盖不足）在很小的强度处最优（原文 $`w'=0.1`$，本书记号 $`w=1.1`$，FID 1.55），之后变差；IS（只看单张样本的类别可辨性）一路上升到 $`w'=4`$ 时的 260.2。文生图系统常用 $`w`$ 在 5 到 10 之间，远在 FID 最优点右侧，因为用户要的是单张图好看、贴合提示词，不是覆盖整个分布。precision / recall 把这两个轴分开度量，见 [14 章](14-evaluation.md)。
+这是一条真正的权衡曲线。CFG 原论文在 ImageNet 64×64 上扫描引导强度：FID（同时惩罚质量差与覆盖不足）在很小的强度处最优（原文表 1 的 $`p_{\mathrm{uncond}}=0.1`$ 一列：$`w'=0.1`$，本书记号 $`w=1.1`$，FID 1.55），之后变差；IS（只看单张样本的类别可辨性）一路上升到 $`w'=4`$ 时的 260.2。文生图系统常用 $`w`$ 在 5 到 10 之间，远在 FID 最优点右侧，因为用户要的是单张图好看、贴合提示词，不是覆盖整个分布。precision / recall 把这两个轴分开度量，见 [14 章](14-evaluation.md)。
 
 **这里的模型是精确的，所以 $`w=1`$ 就是正确答案，任何 $`w\gt1`$ 都在偏离它。** 引导在实践中有益，是因为真实模型在 $`w=1`$ 时过宽（§1.2）；“模型不完美时引导修了什么”在 [§7](#7-只在需要的地方引导guidance-interval-与-autoguidance) 用一个不完美的模型来看。
 
@@ -469,7 +508,7 @@ Kynkäänniemi et al.（2024）把引导强度写成噪声水平的函数，只�
 w(\bar\sigma)=\begin{cases}w,&\bar\sigma\in(\bar\sigma_{\mathrm{lo}},\bar\sigma_{\mathrm{hi}}]\\ 1,&\text{其他}\end{cases}
 ```
 
-三段的作用正是前两节的内容：**高噪声段**的引导决定走哪个模式并做均值外推，是多样性损失和过饱和的主要来源，应当关掉；**中间段**的引导让样本更果断地落到某一组特征上，是质量提升的来源；**低噪声段**两个分支的预测几乎相同（§6.2 的右图），引导没有作用，关掉还能省一半的网络调用。toy 里只关掉高噪声段，小模式占比从 0.03 回到 0.29，离群比例降到 3.6%。原文在 ImageNet-512 的 EDM2-XXL 上把 FID 从 1.81 降到 1.40，引导只施加在 32 步中的 6 步。
+三段的作用正是前两节的内容：**高噪声段**的引导决定走哪个模式并做均值外推，是多样性损失和过饱和的主要来源，应当关掉；**中间段**的引导让样本更果断地落到某一组特征上，是质量提升的来源；**低噪声段**两个分支的预测几乎相同（§6.2 的右图），引导没有作用，关掉还能省一半的网络调用。toy 里只关掉高噪声段，小模式占比从 0.03 回到 0.29，离群比例降到 3.6%。原文（§4.1）在 ImageNet-512 的 EDM2-XXL 上把全程 CFG 的 FID 1.81 降到 1.40，引导只施加在 32 步中的 6 步。
 
 ### 7.2 Autoguidance
 
@@ -479,9 +518,9 @@ CFG 的差分 $`\epsilon_c-\epsilon_\varnothing`$ 把两件事绑在一起：条
 D_w(x;\bar\sigma,c)=D_0(x;\bar\sigma,c)+w\,\big[D_1(x;\bar\sigma,c)-D_0(x;\bar\sigma,c)\big],
 ```
 
-$`D_1`$ 是主模型的去噪器（数据预测），$`D_0`$ 是差模型（原文式 (3)）。两个模型都带条件 $`c`$，差分里不再含“$`c`$ 对其他条件”的对比，所以不搬运模式之间的质量。两个模型犯同一类错误，把质量摊到低密度区，差模型摊得更多；差分因此指向“摊得更少”的方向，即数据流形。按 §4.1 的读法，$`D_w`$ 对应 $`p_1\,(p_1/p_0)^{w-1}`$：主模型比差模型更有把握的地方被抬高。
+$`D_1`$ 是主模型的去噪器（数据预测），$`D_0`$ 是差模型（原文式 (3)，写成 $`wD_1+(1-w)D_0`$）。两个模型都带条件 $`c`$，差分里不再含“$`c`$ 对其他条件”的对比，所以不搬运模式之间的质量。两个模型犯同一类错误，把质量摊到低密度区，差模型摊得更多；差分因此指向“摊得更少”的方向，即数据流形。按 §4.1 的读法，$`D_w`$ 对应 $`p_1\,(p_1/p_0)^{w-1}`$：主模型比差模型更有把握的地方被抬高。
 
-toy 里差模型取加宽更多的条件分布（方差加 $`0.6^2`$）。结果是两个模式都留下（占比 0.37），样本收紧到真实分布的核心区域。原文报告 ImageNet-512 上 FID 从 1.91 降到 1.25（EDM2-XXL），ImageNet-64 上从 1.58 降到 1.01。§4 的结论对它同样适用：$`w`$ 过大时团会收得比真实分布更窄（图中已经如此），它也不是从某个闭式分布采样。
+toy 里差模型取加宽更多的条件分布（方差加 $`0.6^2`$）。结果是两个模式都留下（占比 0.37），样本收紧到真实分布的核心区域。原文表 1：ImageNet-512 的 EDM2-XXL，不引导 1.91，CFG 1.81，guidance interval 1.40，autoguidance 1.25；ImageNet-64 的 EDM2-S，不引导 1.58，CFG 1.48，autoguidance 1.01。§4 的结论对它同样适用：$`w`$ 过大时团会收得比真实分布更窄（图中已经如此），它也不是从某个闭式分布采样。
 
 两种方法的共同点是把 CFG 的效果拆开：时间上拆（哪些噪声水平需要引导），成分上拆（条件对比与质量修正）。
 
@@ -528,7 +567,7 @@ A=\mathop{\mathrm{softmax}}\nolimits\big(QK^\top/\sqrt d\,\big)\in\mathbb R^{L_q
 h'=\gamma(c)\odot\mathrm{Norm}(h)+\beta(c),\qquad \gamma(c),\beta(c)\in\mathbb R^{C}.
 ```
 
-所有空间位置共用同一组 $`(\gamma,\beta)`$。它是**乘性的**：条件可以整通道地打开或关掉特征，这是加法注入做不到的。扩散时间 $`u`$、类别、池化后的文本向量、SDXL 的分辨率与裁剪参数都适合这样进入网络。ADM §3.1 的 AdaGN 把时间与类别嵌入合起来做调制，比“相加后再 GroupNorm”的 FID 好两个点（13.06 对 15.08，原文表 3）。**表达不了的**：任何随位置变化、或需要逐 token 细节的条件；信息瓶颈是一个 $`C`$ 维向量。DiT 的 adaLN-Zero 在 [12 章](12-architectures.md)。
+这里的 $`\gamma,\beta`$ 是本节的局部记号（缩放与平移，12 章沿用）。所有空间位置共用同一组 $`(\gamma,\beta)`$。它是**乘性的**：条件可以整通道地打开或关掉特征，这是加法注入做不到的。扩散时间 $`u`$、类别、池化后的文本向量、SDXL 的分辨率与裁剪参数都适合这样进入网络。ADM §3.1 的 AdaGN 把时间与类别嵌入合起来做调制，比“相加后再 GroupNorm”的 FID 好两个点（13.06 对 15.08，原文表 3，70 万步）。**表达不了的**：任何随位置变化、或需要逐 token 细节的条件；信息瓶颈是一个 $`C`$ 维向量。DiT 的 adaLN-Zero 在 [12 章](12-architectures.md)。
 
 | 接口 | 条件的形状 | 能表达 | 表达不了 | 额外成本 |
 | --- | --- | --- | --- | --- |
@@ -564,12 +603,12 @@ print(A1.unique())                                            # tensor([1.])：�
 
 | 系统 | 时间 $`u`$ 与其他全局量 | 文本 | 图像类条件 |
 | --- | --- | --- | --- |
-| Stable Diffusion 1.x | 时间嵌入注入每个残差块 | 77 个 CLIP token，交叉注意力 | 修复版本：掩码与已知区域通道拼接 |
-| SDXL | 时间嵌入中并入池化文本与尺寸参数 | 两个文本编码器的 token，交叉注意力 | — |
+| Stable Diffusion 1.x | 时间嵌入加到每个残差块的特征上 | 77 个 CLIP token，交叉注意力 | 修复版本：掩码与已知区域通道拼接 |
+| SDXL | 原始尺寸、裁剪坐标、目标尺寸各做傅里叶编码，与池化文本向量拼接后加到时间嵌入上 | 两个文本编码器的 token 沿通道拼接，交叉注意力 | — |
 | Stable Video Diffusion | 同 SD | — | CLIP 图像向量（单 token 交叉注意力，即全局偏置）加首帧潜变量通道拼接 |
-| SD3 / FLUX.1 | adaLN，含池化文本 | 文本 token 序列拼接，联合注意力 | Kontext：参考图 token 序列拼接 |
+| SD3 / FLUX.1 | 时间嵌入加池化 CLIP 文本向量（FLUX.1 的蒸馏版再加引导强度的嵌入），经 adaLN 式的调制进入每个块 | 文本 token 序列拼接，联合注意力（FLUX.1：19 个双流块后接 38 个单流块） | Kontext：参考图 token 序列拼接 |
 
-SVD 的两条图像路径正好对应 §8.1 的分工：单个 CLIP 向量经交叉注意力只能给出全局语义，空间细节由通道拼接的首帧潜变量提供。
+各行的出处：SD 1.x 取自 CompVis 的官方配置与代码，SDXL 取自论文 §2.1–§2.3，SVD 取自论文 §4.3，SD3 取自论文 §4 与附录 B.2，FLUX.1 取自官方仓库的 `src/flux/model.py` 与 `util.py`。SVD 的两条图像路径正好对应 §8.1 的分工：单个 CLIP 向量经交叉注意力只能给出全局语义，空间细节由通道拼接的首帧潜变量提供。
 
 **推导起点：** 单 token 的 softmax 恒为 1；第一层卷积对拼接输入线性。
 
@@ -591,28 +630,43 @@ y_c=F(x;\Theta)+Z\big(F(x+Z(c;\Theta_{z1});\,\Theta_c);\ \Theta_{z2}\big).
 
 ### 9.3 推导：零初始化为什么既不改输出，又能学
 
-把输出侧的连接写成线性层 $`Z(h)=W_2h+b_2`$，$`h=F(x+Z(c;\Theta_{z1});\Theta_c)`$ 是副本的输出，初始 $`W_2=0`$、$`b_2=0`$；输入侧同理 $`Z(c)=W_1c+b_1`$，初始为零。记 $`g=\partial L/\partial y_c`$。
+把输出侧的连接写成线性层 $`Z(h)=W_2h+b_2`$，$`h=F(x+Z(c;\Theta_{z1});\Theta_c)`$ 是副本的输出，初始 $`W_2=0`$、$`b_2=0`$；输入侧同理 $`Z(c)=W_1c+b_1`$，初始为零。记损失为 $`L`$，从输出传回来的梯度为 $`\rho=\partial L/\partial y_c`$。
 
 **第 0 步的输出。** $`Z(c;\Theta_{z1})=0`$，副本收到的输入就是 $`x`$，又因为 $`\Theta_c`$ 是 $`\Theta`$ 的拷贝，$`h=F(x;\Theta)=y`$。然后 $`W_2h+b_2=0`$，所以 $`y_c=y`$（原文式 (3)）。无论 $`c`$ 是什么，模型的输出与预训练模型逐位相同。
 
 **第 0 步的梯度。** 对 $`y_c=y+W_2h+b_2`$ 用链式法则：
 
 ```math
-\frac{\partial L}{\partial W_2}=g\,h^\top,\qquad
-\frac{\partial L}{\partial b_2}=g,\qquad
-\frac{\partial L}{\partial h}=W_2^\top g .
+\frac{\partial L}{\partial W_2}=\rho\,h^\top,\qquad
+\frac{\partial L}{\partial b_2}=\rho,\qquad
+\frac{\partial L}{\partial h}=W_2^\top\rho .
 ```
 
-- $`\partial L/\partial W_2=g\,h^\top`$：$`h=y`$ 是预训练特征，不为零；$`g`$ 是损失对输出的梯度，新任务上不为零。**所以 $`W_2`$ 的梯度非零**，与 $`W_2`$ 自己是不是零无关。
-- $`\partial L/\partial h=W_2^\top g=0`$：梯度过不了 $`W_2`$。副本 $`\Theta_c`$ 与输入侧连接 $`\Theta_{z1}`$ 都在 $`h`$ 的上游，**它们在第 0 步的梯度恰为零**。
+- $`\partial L/\partial W_2=\rho\,h^\top`$：$`h=y`$ 是预训练特征，不为零；$`\rho`$ 是损失对输出的梯度，新任务上不为零。**所以 $`W_2`$ 的梯度非零**，与 $`W_2`$ 自己是不是零无关。
+- $`\partial L/\partial h=W_2^\top\rho=0`$：梯度过不了 $`W_2`$。副本 $`\Theta_c`$ 与输入侧连接 $`\Theta_{z1}`$ 都在 $`h`$ 的上游，**它们在第 0 步的梯度恰为零**。
 
-**第 1 步起。** 一步梯度下降后 $`W_2=-\mathrm{lr}\cdot g\,h^\top\neq0`$，$`\partial L/\partial h`$ 不再为零，梯度流进副本和输入侧连接，整条支路开始训练。
+**第 1 步起。** 一步梯度下降（学习率 $`\mathrm{lr}`$）后 $`W_2=-\mathrm{lr}\cdot\rho\,h^\top\neq0`$，$`\partial L/\partial h`$ 不再为零，梯度流进副本和输入侧连接，整条支路开始训练。
 
-**一般原则。** 支路的输出是两个因子的乘积 $`W_2\cdot h`$，每个因子的梯度正比于另一个因子。把**一个**因子置零、另一个保持非零：函数值为零（不改输出），置零的那个因子梯度非零（能学）。把两个因子**都**置零则两边梯度都是零，支路学不动（练习 5）。ControlNet 选择置零连接层、保留副本的预训练权重，另一半好处是 $`h`$ 从第 0 步起就是有意义的特征，而不是随机网络的输出。同一个模式在别处反复出现：LoRA 的 $`B=0`$、$`A`$ 随机；DiT 的 adaLN-Zero 把残差分支的缩放初始化为零（[12 章](12-architectures.md)）；给修复模型新增输入通道时把新通道的卷积权重置零。
+**一般原则：乘积的两个因子只置零一个。** 上面的推导只用到一件事：支路的输出是两个因子的乘积。写成一般形式，输出为 $`y_0+A\cdot B`$，$`A`$ 是连接（这里的 $`W_2`$），$`B`$ 是它的输入（这里的 $`h`$），乘积法则给出
+
+```math
+\frac{\partial L}{\partial A}\ \propto\ \rho\cdot B,\qquad \frac{\partial L}{\partial B}\ \propto\ \rho\cdot A .
+```
+
+每个因子的梯度正比于另一个因子。于是三种初始化的结果一目了然：
+
+| 初始化 | 支路输出 $`A\cdot B`$ | $`A`$ 的梯度 | $`B`$ 及其上游的梯度 |
+| --- | --- | --- | --- |
+| $`A=0`$，$`B\neq0`$ | 0，不改输出 | 非零，第 0 步就能学 | 第 0 步为零，$`A`$ 离开零之后非零 |
+| $`A\neq0`$，$`B\neq0`$ | 非零，第 0 步就改了输出 | 非零 | 非零 |
+| $`A=0`$，$`B=0`$ | 0 | 零 | 零，支路学不动（练习 5） |
+
+ControlNet 选第一行：置零连接层、保留副本的预训练权重，另一半好处是 $`h`$ 从第 0 步起就是有意义的特征，而不是随机网络的输出。同一个模式在别处反复出现：LoRA 的低秩增量是两个矩阵的乘积，一个置零、一个随机初始化；扩散 U-Net 每个残差块的最后一个卷积置零；DiT 的 adaLN-Zero 把残差支路的门控 $`\alpha`$ 初始化为零而支路内部随机初始化，$`A`$ 是门控、$`B`$ 是支路输出，[12 章 §3.3](12-architectures.md) 在这个原则上看多层网络怎样逐层解锁；给修复模型新增输入通道时把新通道的卷积权重置零。
 
 ### 9.4 代码与实测
 
 ```python
+import torch
 from torch import nn
 torch.manual_seed(0)
 F = nn.Sequential(nn.Linear(8, 64), nn.SiLU(), nn.Linear(64, 8))     # 预训练块 F(·; Θ)，冻结
@@ -643,10 +697,10 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 ### 9.6 相邻方案
 
 - **T2I-Adapter**（2023）：不复制主干，训练一个小的适配器网络，把条件图编码成特征注入冻结的文生图模型。更轻，多个适配器可以组合。
-- **IP-Adapter**（2023）：条件是一张参考图的语义。把 CLIP 图像向量投影成 4 个 token，为每个交叉注意力层新增一组只服务图像 token 的键、值投影，与原文本注意力相加：$`Z=\mathrm{Attn}(Q,K,V)+\lambda\,\mathrm{Attn}(Q,K',V')`$（原文式 (5)、(8)）。主干冻结，约 2200 万可训练参数；$`\lambda=0`$ 时退回原模型。
-- **FLUX.1 Kontext**（2025）：不走适配器路线。参考图的潜变量 token 与目标 token 沿序列拼接，用位置编码的一个额外坐标区分两组，模型整体训练。Transformer 架构下序列拼接成了加图像条件的常用做法，见[阅读卡](../readings/flux-kontext-2025.md)。
+- **IP-Adapter**（2023）：条件是一张参考图的语义。把 CLIP 图像向量投影成 4 个 token，为每个交叉注意力层新增一组只服务图像 token 的键、值投影，与原文本注意力相加：$`Z=\mathrm{Attn}(Q,K,V)+\lambda_{\mathrm{ip}}\,\mathrm{Attn}(Q,K',V')`$（原文 §3.2.2 式 (5)；带权重的形式是 §3.2.3 式 (8)，原文的权重写作 $`\lambda`$，本书的 $`\lambda`$ 留给损失权重）。主干冻结，约 2200 万可训练参数；$`\lambda_{\mathrm{ip}}=0`$ 时退回原模型。
+- **FLUX.1 Kontext**（2025）：不走适配器路线。参考图的潜变量 token 接在目标 token 之后沿序列拼接（原文报告通道拼接的效果更差），两组 token 用三维 RoPE 区分：参考图的位置编码在第一个坐标上加一个常数偏移，相当于一个虚拟的时间步。模型从文生图权重出发整体微调。Transformer 架构下序列拼接成了加图像条件的常用做法，见[阅读卡](../readings/flux-kontext-2025.md)。
 
-**推导起点：** $`y_c=y+W_2h+b_2`$ 的链式法则；乘积的两个因子互为对方的梯度系数。
+**推导起点：** $`y_c=y+W_2h+b_2`$ 的链式法则；乘积的两个因子互为对方的梯度系数，只置零一个。
 
 ## 10. 论文谱系与阅读指引
 
@@ -658,9 +712,9 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 
 - **问题：** 扩散模型的似然好，但 ImageNet 上的样本质量落后于 BigGAN；GAN 有截断技巧，扩散模型没有对应的旋钮。
 - **关键想法：** 改进 U-Net 架构；用带噪图像上训练的分类器的梯度引导采样，并放大梯度强度来换保真度。
-- **关键公式：** 式 (2) 条件反向步正比于无条件步乘分类器；式 (10) 均值平移 $`\Sigma g`$；式 (14) 修改后的噪声预测；Algorithm 1（祖先采样）与 Algorithm 2（DDIM）。
+- **关键公式：** 式 (2) 条件反向步正比于无条件步乘分类器；式 (10) 均值平移 $`\Sigma g`$（$`g`$ 是分类器梯度，本章的 $`\kappa`$）；式 (14) 修改后的噪声预测；Algorithm 1（祖先采样）与 Algorithm 2（DDIM）。
 - **留下的问题：** 需要额外的带噪分类器；只适用于类别条件。由 CFG 接着解决。
-- **阅读顺序：** 先读 §4.1（式 (2)–(10)，对应本章 §2.2 的配方推导）和 §4.2（式 (11)–(14)，本章 §2.1–2.2 的 score 形式）；再读 §4.3 与图 3（强度 1.0 对 10.0）、表 4。§3.1 的 AdaGN 对应本章 §8.1。§3 其余的架构消融属于 [12 章](12-architectures.md)；附录 H 给出式 (2) 的严格依据，第一遍可跳过；§5 看结论即可（ImageNet 256×256 上 ADM-G 的 FID 为 4.59，加上采样模型为 3.94）。
+- **阅读顺序：** 先读 §4.1（式 (2)–(10)，对应本章 §2.2 的配方推导）和 §4.2（式 (11)–(14)，本章 §2.1–2.2 的 score 形式）；再读 §4.3 与图 3（强度 1.0 对 10.0）、表 4。§3.1 的 AdaGN 对应本章 §8.1。§3 其余的架构消融属于 [12 章](12-architectures.md)；附录 H 给出式 (2) 的严格依据，第一遍可跳过；§5 看结论即可（表 6：ImageNet 256×256 上 ADM-G 的 FID 为 4.59，再接上采样模型 ADM-U 为 3.94）；附录 G 是 §1.2 提到的降温实验。
 - **符号对照：** 原文的反向步写作 $`p(x_t\mid x_{t+1})`$，时间下标比 05 章错一位；$`\sqrt{1-\bar\alpha_t}`$ 是本章的 $`\sigma_u`$；梯度强度 $`s`$ 是本章 §2.2 的 $`w`$。
 
 **CFG** — Ho & Salimans, *Classifier-Free Diffusion Guidance*，[arXiv:2207.12598](https://arxiv.org/abs/2207.12598)（2022 年 7 月；短版见 NeurIPS 2021 workshop）。
@@ -669,7 +723,7 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 - **关键想法：** 条件丢弃让一个网络同时学条件与无条件模型；两者之差是隐式分类器的梯度。
 - **关键公式：** 式 (6) $`\tilde\epsilon=(1+w')\epsilon_c-w'\epsilon_\varnothing`$；Algorithm 1（联合训练）与 Algorithm 2（采样）。
 - **留下的问题：** 每步两次调用；大强度下多样性下降与过饱和；“从哪个分布采样”没有回答。分别由引导蒸馏、guidance interval / autoguidance / APG、Bradley & Nakkiran 接着处理。
-- **阅读顺序：** §2 快速过一遍记号（式 (1)–(5)）；§3.1 的分类器引导是本章 §2.2；§3.2 是核心（式 (6) 与隐式分类器的讨论，本章 §3.1–3.2）；然后 §4 的表 1、表 2 与图 4、图 5（FID 与 IS 随强度的相反走向，本章 §5），§4.2 的 $`p_\varnothing`$ 比较。图 2 的三高斯 toy 可与本章 §5 的图对照。
+- **阅读顺序：** §2 快速过一遍记号（式 (1)–(5)）；§3.1 的分类器引导是本章 §2.2；§3.2 是核心（式 (6) 与隐式分类器的讨论，本章 §3.1–3.2）；然后 §4 的表 1、表 2 与图 4、图 5（FID 与 IS 随强度的相反走向，本章 §5），§4.2 的 $`p_\varnothing`$ 比较。图 2（属于 §3.1）在三个高斯的混合上数值求解分类器引导 $`p(z\mid c)\,p(c\mid z)^{w'}`$，可与本章 §5 的图对照。
 - **符号对照：** 原文用 $`z_\lambda`$ 表示带噪变量，$`\lambda=\log(\alpha^2/\sigma^2)`$ 是本书的 $`\ell`$；$`w'=w-1`$；$`p_{\mathrm{uncond}}`$ 是本章的 $`p_\varnothing`$。§3.2 有一段值得留意：网络输出的 score 一般不是保守场，所以引导后的方向不保证是任何分类器的梯度。这与本章 §4.2 是两个层面的问题，前者关于网络，后者对精确 score 也成立。
 
 **ControlNet** — Zhang, Rao & Agrawala, *Adding Conditional Control to Text-to-Image Diffusion Models*, ICCV 2023，[arXiv:2302.05543](https://arxiv.org/abs/2302.05543)（2023 年 2 月）。
@@ -678,7 +732,7 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 - **关键想法：** 冻结主干，训练一份编码器副本；用零初始化的卷积连接，使训练起点等于原模型。
 - **关键公式：** 式 (2) 的块结构；式 (3) 第一步 $`y_c=y`$；式 (5) 训练目标。
 - **留下的问题：** 每种条件一份副本，参数量与主干编码器相当；为 U-Net 设计。T2I-Adapter 做轻；Transformer 架构转向序列拼接。
-- **阅读顺序：** §3.1（式 (1)–(3)，本章 §9.2–9.3）→ §3.2（接入 Stable Diffusion 的具体方式，式 (4)）→ §3.3（式 (5)、50% 丢提示词、突然收敛，图 4）→ §3.4（与 CFG 的配合）→ §4.2 的消融（图 8，零卷积换成高斯初始化）。零卷积梯度的逐项计算在补充材料里，本章 §9.3 已经推完；§4.1、§4.3–4.5 的定性与定量结果浏览即可。
+- **阅读顺序：** §3.1（式 (1)–(3)，本章 §9.2–9.3）→ §3.2（接入 Stable Diffusion 的具体方式，式 (4)）→ §3.3（式 (5)、50% 丢提示词、突然收敛，图 4）→ §3.4（与 CFG 的配合）→ §4.2 的消融（图 8，零卷积换成高斯初始化）。这里的节号与式号按 arXiv v2 起的版本（即 ICCV 版）；v1 的编号不同。零卷积梯度的逐项计算在 arXiv v1 的 §3.1 式 (5)–(8)，ICCV 版移到了补充材料第 5 节，本章 §9.3 已经推完；§4.1、§4.3–4.5 的定性与定量结果浏览即可。
 - **符号对照：** 原文的 $`c`$ 是条件（本章沿用），文本条件写作 $`c_t`$、条件图的特征写作 $`c_f`$；$`\Theta_{z1},\Theta_{z2}`$ 与本章相同。
 
 ### 10.2 应读
@@ -687,27 +741,27 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 
 - **问题：** 全程用同一个引导强度，高噪声段损害多样性，低噪声段白费计算。
 - **关键想法：** 只在中间一段噪声水平上引导。式 (6) 定义区间；图 1、图 2 的一维 toy 展示全程引导丢模式、关掉高噪声段后恢复。
-- **结果：** ImageNet-512，EDM2-XXL，FID 1.81 → 1.40。
+- **结果：** ImageNet-512，EDM2-XXL，FID 1.81（全程 CFG）→ 1.40。
 - **留下的问题：** 区间端点要按模型搜索。
 
 **Autoguidance** — Karras, Aittala, Kynkäänniemi, Lehtinen, Aila & Laine, *Guiding a Diffusion Model with a Bad Version of Itself*，[arXiv:2406.02507](https://arxiv.org/abs/2406.02507)（2024 年 6 月）。
 
 - **问题：** CFG 把“条件更强”与“质量更好”绑在一起，并且只能用于条件生成。
-- **关键想法：** 用同一模型的弱化版本代替空条件分支。§3 用二维 toy 解释 CFG 为什么提升质量；式 (3)–(5) 是去噪器形式的引导及其密度解读，紧接着指出沿它采样并不遵循那个密度，因为它不是合法的加噪族（本章 §4.2）。
-- **结果：** ImageNet-512 FID 1.25，ImageNet-64 FID 1.01。
+- **关键想法：** 用同一模型的弱化版本代替空条件分支。§2 的式 (3)–(5) 是去噪器形式的引导及其密度解读，紧接着指出沿它采样并不遵循那个密度，因为这族密度不是同一个分布的加噪族（本章 §4.2）；§3 用二维 toy 解释 CFG 为什么提升质量。
+- **结果：** ImageNet-512 FID 1.25（EDM2-XXL），ImageNet-64 FID 1.01（EDM2-S），见表 1。
 - **留下的问题：** 需要保存或另训一个弱模型；弱化的方式与程度要搜索。
 
 ### 10.3 了解
 
 - **GLIDE** — Nichol et al.，[arXiv:2112.10741](https://arxiv.org/abs/2112.10741)（2021 年 12 月）。把 CFG 用到文本条件的大模型；与 CLIP 引导对比，人评在真实感与文本一致性上都偏向 CFG。
-- **Imagen** — Saharia et al.，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)（2022 年 5 月）。§2.3 分析大引导强度下 $`\hat x_0`$ 越界，提出动态阈值；式 (2) 用的是本书的 $`w`$ 约定。
+- **Imagen** — Saharia et al.，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)（2022 年 5 月）。§2.3 分析大引导强度下 $`\hat x_0`$ 越界，提出动态阈值；§2.2 式 (2) 用的是本书的 $`w`$ 约定。
 - **引导蒸馏** — Meng et al., *On Distillation of Guided Diffusion Models*, CVPR 2023，[arXiv:2210.03142](https://arxiv.org/abs/2210.03142)（2022 年 10 月）。先让一个网络直接回归 CFG 组合后的输出，再做步数蒸馏；见 [15 章](15-trajectory-distillation.md)。
 - **T2I-Adapter** — Mou et al.，[arXiv:2302.08453](https://arxiv.org/abs/2302.08453)（2023 年 2 月）。冻结主干，训练小适配器提供结构与颜色控制；多个适配器可组合。
 - **CFG rescale** — Lin et al., *Common Diffusion Noise Schedules and Sample Steps are Flawed*，[arXiv:2305.08891](https://arxiv.org/abs/2305.08891)（2023 年 5 月）。§3.4 式 (13)–(16)；与零终端 SNR 配套（08 章 §6）。
-- **IP-Adapter** — Ye et al.，[arXiv:2308.06721](https://arxiv.org/abs/2308.06721)（2023 年 8 月）。解耦交叉注意力注入图像提示，§3.2.2。
+- **IP-Adapter** — Ye et al.，[arXiv:2308.06721](https://arxiv.org/abs/2308.06721)（2023 年 8 月）。解耦交叉注意力注入图像提示，§3.2.2–§3.2.3。
 - **CFG 是预测–校正** — Bradley & Nakkiran, *Classifier-Free Guidance is a Predictor-Corrector*，[arXiv:2408.09000](https://arxiv.org/abs/2408.09000)（2024 年 8 月）。说明 CFG 配 DDPM 或 DDIM 都不产生锐化分布，并给出它实际对应的采样器。
 - **APG** — Sadat, Hilliges & Weber, *Eliminating Oversaturation and Artifacts of High Guidance Scales in Diffusion Models*, ICLR 2025，[arXiv:2410.02416](https://arxiv.org/abs/2410.02416)（2024 年 10 月）。把引导增量分解为平行与垂直分量。
-- **FLUX.1 Kontext** — Black Forest Labs，[arXiv:2506.15742](https://arxiv.org/abs/2506.15742)（2025 年 6 月）。参考图以序列拼接进入 flow 模型，统一生成与编辑。[阅读卡](../readings/flux-kontext-2025.md)。
+- **FLUX.1 Kontext** — Black Forest Labs，[arXiv:2506.15742](https://arxiv.org/abs/2506.15742)（2025 年 6 月）。参考图以序列拼接进入 rectified flow 模型，统一生成与编辑。[阅读卡](../readings/flux-kontext-2025.md)。
 
 ### 10.4 谱系一览
 
@@ -734,15 +788,15 @@ CFG (2021 workshop / 2022.07) ── GLIDE (2021.12) / Imagen (2022.05) 用到�
 
 <details><summary>提示与答案</summary>
 
-提示：06 章的反向 SDE 是 $`dx=[f-g^2s]\,dt+g\,d\bar W`$；这里 $`f=0`$、$`g^2=2\bar\sigma`$。线性 SDE 的方差满足一个线性 ODE，用积分因子解。
+提示：06 章的反向 SDE 漂移是 $`f-g^2s`$（这一句里 $`f`$、$`g`$ 是 06 章的漂移与扩散系数）；这里 $`f=0`$、$`g^2=2\bar\sigma`$。线性 SDE 的方差满足一个线性 ODE，用积分因子解。
 
-反向过程沿 $`\bar\sigma`$ 减小的方向走。漂移 $`-g^2\tilde s=2\bar\sigma P(\bar x-m)`$ 对方差的贡献是 $`4\bar\sigma PV`$，扩散项贡献 $`-2\bar\sigma`$（都按对 $`\bar\sigma`$ 的导数写）：
+反向过程沿 $`\bar\sigma`$ 减小的方向走。漂移 $`-g^2\tilde s=2\bar\sigma P(\bar x-m)`$ 是 ODE 的两倍，对方差的贡献是 $`4\bar\sigma PV`$；扩散项每单位 $`\bar\sigma`$ 注入方差 $`2\bar\sigma`$，而过程沿 $`\bar\sigma`$ 减小的方向走，按对 $`\bar\sigma`$ 的导数写是 $`-2\bar\sigma`$：
 
 $`\frac{dV}{d\bar\sigma}=4\bar\sigma P(\bar\sigma)\,V-2\bar\sigma`$。
 
 核对：不引导时 $`P=1/(c^2+\bar\sigma^2)`$，$`V=c^2+\bar\sigma^2`$ 给出左边 $`2\bar\sigma`$、右边 $`4\bar\sigma-2\bar\sigma`$，成立。
 
-记 $`\varphi(\bar\sigma)=\exp\int_0^{\bar\sigma}rP(r)\,dr=\big(\tfrac{c^2+\bar\sigma^2}{c^2}\big)^{w/2}(1+\bar\sigma^2)^{-(w-1)/2}`$（§4.3 的缩放因子）。则 $`\frac{d}{d\bar\sigma}(V/\varphi^4)=-2\bar\sigma/\varphi^4`$。从 $`\bar\sigma=\Sigma`$ 积到 0，起点项 $`V(\Sigma)/\varphi^4(\Sigma)\sim\Sigma^2c^{4w}/\Sigma^4\to0`$，令 $`t=\bar\sigma^2`$：
+用 §4.3 的缩放因子 $`\varphi(\bar\sigma)`$，$`\varphi'=\bar\sigma P\varphi`$，所以 $`\frac{d}{d\bar\sigma}(V/\varphi^4)=(V'-4\bar\sigma PV)/\varphi^4=-2\bar\sigma/\varphi^4`$。从 $`\bar\sigma=\Sigma`$ 积到 0，起点项 $`V(\Sigma)/\varphi^4(\Sigma)\sim\Sigma^2c^{4w}/\Sigma^4\to0`$，令 $`t=\bar\sigma^2`$：
 
 $`V_{\mathrm{SDE}}=\int_0^\infty\frac{2\bar\sigma}{\varphi^4}\,d\bar\sigma=c^{4w}\int_0^\infty(c^2+t)^{-2w}(1+t)^{2(w-1)}\,dt`$。
 
@@ -794,7 +848,7 @@ $`p_\varnothing=0.5`$：两个分支都学到了，但条件分支只得到一�
 
 <details><summary>提示与答案</summary>
 
-(a) 此时 $`h=F_c(\cdot)=0`$。输出不变。梯度：$`\partial L/\partial W_2=g\,h^\top=0`$；$`\partial L/\partial b_2=g\neq0`$；$`\partial L/\partial h=W_2^\top g=0`$，上游全为零。只有偏置 $`b_2`$ 能动。第 1 步后 $`b_2\neq0`$ 但 $`W_2`$ 仍为零，$`\partial L/\partial h`$ 仍为零，副本与 $`Z_1`$ 一直没有梯度；$`W_2`$ 的梯度 $`g\,h^\top`$ 也因 $`h=0`$ 一直为零。支路退化为一个与输入无关的常数偏置，学不到条件。这就是“两个因子都置零”的死锁。
+(a) 此时 $`h=F_c(\cdot)=0`$。输出不变。梯度：$`\partial L/\partial W_2=\rho\,h^\top=0`$；$`\partial L/\partial b_2=\rho\neq0`$；$`\partial L/\partial h=W_2^\top\rho=0`$，上游全为零。只有偏置 $`b_2`$ 能动。第 1 步后 $`b_2\neq0`$ 但 $`W_2`$ 仍为零，$`\partial L/\partial h`$ 仍为零，副本与 $`Z_1`$ 一直没有梯度；$`W_2`$ 的梯度 $`\rho\,h^\top`$ 也因 $`h=0`$ 一直为零。支路退化为一个与输入无关的常数偏置，学不到条件。这就是 §9.3 表里第三行“两个因子都置零”的死锁。
 
 (b) $`Z_1(c)=0`$，所以 $`h=F(x;\Theta)=y`$；$`Z_2`$ 随机，输出变为 $`y+W_2y+b_2`$，**第 0 步就偏离了预训练模型**，偏离量与条件无关，是纯粹的破坏。梯度：$`W_2`$、副本都有梯度；$`\partial L/\partial W_1`$ 等于损失对副本输入的梯度与 $`c^\top`$ 的外积，非零，所以 $`Z_1`$ 能学。可以训练，但失去了“起点等于原模型”的保证，即 §9.4 左图里随机初始化曲线的开头。
 
@@ -827,13 +881,13 @@ $`\sigma x_u+\alpha\tilde v=\sigma x_u+\alpha\big[(1-w)v_\varnothing+w\,v_c\big]
 | 起点 | 推到 |
 | --- | --- |
 | $`p_u(x\mid c)\,p(c)=p_u(x)\,p_u(c\mid x)`$ | 取对数求梯度：条件 score = 无条件 score + 带噪分类器梯度；乘强度 $`w`$ 得 classifier guidance，$`\tilde\epsilon=\epsilon-w\sigma_u\nabla\log p_\phi(c\mid x)`$ |
-| $`\mathcal N(x;\mu,\Sigma)\,p_\phi(c\mid x)`$，$`\log p_\phi`$ 在 $`\mu`$ 处一阶展开 | 配方：仍是高斯，均值平移 $`\Sigma g`$ |
+| $`\mathcal N(x;\mu,\Sigma)\,p_\phi(c\mid x)`$，$`\log p_\phi`$ 在 $`\mu`$ 处一阶展开 | 配方：仍是高斯，均值平移 $`\Sigma\kappa`$，$`\kappa`$ 是分类器对数概率在 $`\mu`$ 处的梯度 |
 | 分解式移项；条件丢弃的损失按 $`D`$ 拆开 | 分类器梯度 = $`s_c-s_\varnothing`$；一个网络学到两个 score；$`\tilde\epsilon=\epsilon_\varnothing+w(\epsilon_c-\epsilon_\varnothing)`$ |
 | 同一个 $`x_u`$ 上任意预测 $`\hat y=A_ux_u+B_u\hat\epsilon`$ | 系数和为 1 ⇒ CFG 在 $`\epsilon`$、$`x_0`$、$`v`$、速度下同形 |
 | $`\tilde s=(1-w)\nabla\log p_u+w\nabla\log p_u(\cdot\mid c)`$ | 每个 $`u`$ 上是 $`p_u(x\mid c)^wp_u(x)^{1-w}`$ 的 score；取幂与加噪不交换 ⇒ 不是 $`\tilde p_0`$ 的加噪族 |
-| 高斯对 $`\mathcal N(0,1)`$、$`\mathcal N(\mu,c^2)`$；$`d\bar x/d\bar\sigma=-\bar\sigma\tilde s`$ 线性 | 两条轨迹之差按 $`\exp\int\bar\sigma P`$ 缩放 ⇒ ODE 终点标准差 $`c^w`$；锐化分布是 $`(w/c^2+1-w)^{-1/2}`$；三者不同 |
+| 高斯对 $`\mathcal N(0,1)`$、$`\mathcal N(\mu,c^2)`$；$`d\bar x/d\bar\sigma=-\bar\sigma\tilde s`$ 线性 | 两条轨迹之差按 $`\exp\int\bar\sigma P`$ 缩放 ⇒ ODE 终点标准差 $`c^w`$；锐化分布是 $`(w/c^2+1-w)^{-1/2}`$；三者不同（$`c`$ 是条件分布的标准差） |
 | $`\hat x_0^{\,w}=\hat x_0^{\varnothing}+w(\hat x_0^{c}-\hat x_0^{\varnothing})`$，$`u\to1`$ 后验退回先验 | $`\mathbb E[x_0]+w(\mathbb E[x_0\mid c]-\mathbb E[x_0])`$ 越界 ⇒ 过饱和；修正：阈值、rescale、高噪声段不引导 |
-| $`y_c=y+W_2h+b_2`$，$`W_2=b_2=0`$，$`h\neq0`$ | 输出不变；$`\partial L/\partial W_2=g\,h^\top\neq0`$；$`\partial L/\partial h=W_2^\top g=0`$，上游第 0 步无梯度，第 1 步起有 |
+| $`y_c=y+W_2h+b_2`$，$`W_2=b_2=0`$，$`h\neq0`$ | 输出不变；$`\partial L/\partial W_2=\rho\,h^\top\neq0`$（$`\rho=\partial L/\partial y_c`$）；$`\partial L/\partial h=W_2^\top\rho=0`$，上游第 0 步无梯度，第 1 步起有 |
 
 ## 一段话总结
 
@@ -848,8 +902,9 @@ $`\sigma x_u+\alpha\tilde v=\sigma x_u+\alpha\big[(1-w)v_\varnothing+w\,v_c\big]
 - Karras et al., *Guiding a Diffusion Model with a Bad Version of Itself*，[arXiv:2406.02507](https://arxiv.org/abs/2406.02507)。
 - Bradley & Nakkiran, *Classifier-Free Guidance is a Predictor-Corrector*，[arXiv:2408.09000](https://arxiv.org/abs/2408.09000)。
 - Nichol et al., *GLIDE*，[arXiv:2112.10741](https://arxiv.org/abs/2112.10741)；Saharia et al., *Imagen*，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)；Meng et al., *On Distillation of Guided Diffusion Models*，[arXiv:2210.03142](https://arxiv.org/abs/2210.03142)；Lin et al., *Common Diffusion Noise Schedules and Sample Steps are Flawed*，[arXiv:2305.08891](https://arxiv.org/abs/2305.08891)；Sadat, Hilliges & Weber, *Eliminating Oversaturation and Artifacts of High Guidance Scales in Diffusion Models*，[arXiv:2410.02416](https://arxiv.org/abs/2410.02416)。
+- §8.3 的系统事实：Podell et al., *SDXL*，[arXiv:2307.01952](https://arxiv.org/abs/2307.01952)；Blattmann et al., *Stable Video Diffusion*，[arXiv:2311.15127](https://arxiv.org/abs/2311.15127)；Esser et al., *Scaling Rectified Flow Transformers*（SD3），[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)；Stable Diffusion 1.x 与 FLUX.1 的官方代码仓库（CompVis/stable-diffusion，black-forest-labs/flux）。
 - Mou et al., *T2I-Adapter*，[arXiv:2302.08453](https://arxiv.org/abs/2302.08453)；Ye et al., *IP-Adapter*，[arXiv:2308.06721](https://arxiv.org/abs/2308.06721)；Black Forest Labs, *FLUX.1 Kontext*，[arXiv:2506.15742](https://arxiv.org/abs/2506.15742)。
-- 图由 `scripts/figures/book10_figures.py` 生成（约 30 秒，CPU），闭式 toy 在 `scripts/figures/book10_toy.py`，均从仓库根目录运行；正文的 toy 数字来自前者的输出。§3.4、§4.3 的代码片段需把 `scripts/figures` 加入 `PYTHONPATH`。
+- 图由 `scripts/figures/book10_figures.py` 生成（约 30 秒，CPU），闭式 toy 在 `scripts/figures/book10_toy.py`，均从仓库根目录运行；正文的 toy 数字来自前者的输出。§2.3、§3.4、§4.3、§8.2、§9.4 的代码块各自可以单独运行。
 - 动手入口：[条件丢弃与小图像 CFG 实验](../chapters/08-image-guidance-lab.md)（16×16 图像上训练一次、扫描引导强度，CPU 可跑）与它的[实测报告](../image-guidance-report.md)。延伸阅读：[条件注意力专题](../readings/conditioning-attention.md)、[FLUX.1 Kontext 阅读卡](../readings/flux-kontext-2025.md)。
 
 上一章：[09 采样器](09-samplers.md)。下一章：[11 潜空间与 tokenizer](11-latent-tokenizers.md)。

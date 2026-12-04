@@ -15,11 +15,11 @@ torch.manual_seed(0)
 
 
 # ---- §2.3 sinusoidal time embedding -------------------------------------------------------
-def time_embedding(t, dim=256, max_period=10000.0):
+def time_embedding(tau, dim=256, max_period=10000.0):
     half = dim // 2
     omega = torch.exp(-math.log(max_period) * torch.arange(half) / half)   # omega_i
-    angle = t[:, None].float() * omega[None]                              # omega_i * t
-    return torch.cat([angle.cos(), angle.sin()], dim=-1)                  # gamma(t)
+    angle = tau[:, None].float() * omega[None]                            # omega_i * tau
+    return torch.cat([angle.cos(), angle.sin()], dim=-1)                  # psi(tau)
 
 
 g = time_embedding(torch.tensor([100.0, 130.0, 900.0, 930.0]))

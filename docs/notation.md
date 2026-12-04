@@ -69,7 +69,7 @@
 | $`\delta,\ z`$ | Langevin 步长与每步新抽的标准高斯 | 04、05 章 |
 | $`\epsilon_\theta,\ x_\theta,\ v_\theta,\ s_\theta,\ D_\theta`$ | 噪声、数据、速度、score 预测网络与 EDM 去噪器 | 网络输出用下标 $`\theta`$；由网络输出换算出的估计值写 $`\hat x_0,\hat\epsilon`$（07 章写 $`\hat x`$） |
 | $`v_t(y)`$, $`v_t(y\mid x)`$ | 位置 $`y`$ 处的边缘速度、给定数据 $`x`$ 的条件速度 | 方向沿流时间；论文常写 $`u_t(x\mid x_1)`$。08 章的 FM 回归标签也写 $`v`$，不用 $`u_t`$（$`u`$ 已是时间） |
-| $`g,\ f`$ | 生成方向映射 $`g:z\mapsto x`$ 与其逆 $`f=g^{-1}:x\mapsto z`$ | 01、02 章；可逆流的似然写 $`\log p(x)=\log p_Z(f(x))+\log\lvert\det J_f(x)\rvert`$ |
+| $`g,\ f`$ | 生成方向映射 $`g:z\mapsto x`$ 与其逆 $`f=g^{-1}:x\mapsto z`$ | 01、02 章；可逆流的似然写 $`\log p(x)=\log p_Z(f(x))+\log\lvert\det J_f(x)\rvert`$。SDE 小节（06 章起）沿用 Score SDE 的漂移 $`f(x,u)`$ 与扩散系数 $`g(u)`$，总带自变量书写以示区别 |
 | $`\mathrm{Str}`$ | rectified flow 的直度 | 不与 $`S`$ 混用 |
 | $`\tau`$ | 无全书含义 | 只作章内局部变量，使用处定义；MeanFlow 专题的 $`\tau`$ 见上表 |
 
