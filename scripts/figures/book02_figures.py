@@ -158,7 +158,7 @@ def reparam_variance(path):
     eps = rng.standard_normal(n)
     z = mu + sigma * eps
     path_grad = 2 * z                                   # d/dmu f(mu + sigma eps), f = z^2
-    score_grad = z ** 2 * (z - mu) / sigma ** 2         # f(z) d/dmu log q(z)
+    score_grad = z ** 2 * (z - mu) / sigma ** 2         # r(z) d/dmu log q(z)
     fig, ax = plt.subplots(1, 2, figsize=(11.5, 4), layout="constrained")
     bins = np.linspace(-25, 35, 121)
     ax[0].hist(score_grad, bins, density=True, color=GREY, alpha=0.8,
@@ -179,7 +179,7 @@ def reparam_variance(path):
         score_std.append((f * e[:, 0] / sigma).std())
     ax[1].loglog(dims, score_std, "o-", color=GREY, lw=2, label="score-function")
     ax[1].loglog(dims, path_std, "o-", color=DATA, lw=2, label="重参数化")
-    ax[1].set(title="潜变量维数升高时的估计标准差", xlabel="潜变量维数 d（$f(z)=\\Vert z\\Vert^2$，对 $\\mu_1$ 求导）", ylabel="单样本估计的标准差")
+    ax[1].set(title="潜变量维数升高时的估计标准差", xlabel="潜变量维数 d（$r(z)=\\Vert z\\Vert^2$，对 $\\mu_1$ 求导）", ylabel="单样本估计的标准差")
     ax[1].set_xticks(dims, [str(d) for d in dims])
     ax[1].minorticks_off()
     ax[1].legend(fontsize=10)
@@ -354,7 +354,7 @@ def cnf_divergence(path):
     ax[0].set(title="轨迹 $\\dot x=\\sin x$；底色是散度 $\\cos x$", xlabel="t", ylabel="x", ylim=(-3.6, 3.6))
 
     for k, color in [(12, NOISE), (16, GREEN), (22, DATA)]:
-        ax[1].plot(times, logdens[:, k], color=color, lw=2, label=f"$x_0$={x0[k]:.2f}")
+        ax[1].plot(times, logdens[:, k], color=color, lw=2, label=f"$z$={x0[k]:.2f}")
     ax[1].set(title="沿轨迹的 $\\log p_t(x_t)$：按 $-\\nabla\\cdot v$ 变化", xlabel="t", ylabel="nat")
     ax[1].legend(fontsize=9.5)
 

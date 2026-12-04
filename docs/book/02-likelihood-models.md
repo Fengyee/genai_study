@@ -11,7 +11,7 @@
 | 链式分解 $`p(x)=\prod_i p(x_i\mid x_{\lt i})`$；teacher forcing 并行算出精确似然；输入移位加因果掩码保证第 $`i`$ 个输出只依赖 $`x_{\lt i}`$ | [19 章](19-discrete-autoregressive.md)离散 token 上的自回归与掩码生成 |
 | ELBO 的两种推导：对重要性采样恒等式用 Jensen；$`\log p_\theta(x)-D_{\mathrm{KL}}(q\Vert p_\theta(z\mid x))`$。拆成重建项减 KL 项；IWAE 用 $`K`$ 个样本收紧下界 | [05 章](05-ddpm.md)扩散 ELBO 是同一推导的多层版本；[11 章](11-latent-tokenizers.md)的 KL 正则自编码器 |
 | 重参数化 $`z=\mu_\phi(x)+\sigma_\phi(x)\odot\epsilon`$ 让梯度穿过采样 | 之后所有“采噪声、过网络、反传”的训练 |
-| 多层可逆网络的 log 密度逐层累加 $`-\log\lvert\det J_k\rvert`$；耦合层的 Jacobian 是三角阵，行列式等于 $`\exp(\sum_j s_j)`$；去量化后的连续似然是离散对数似然的下界 | 似然与 bits/dim 的报告方式（[14 章](14-evaluation.md)） |
+| 可逆网络的似然 $`\log p_\theta(x)=\log p_Z(f_\theta(x))+\log\lvert\det J_f(x)\rvert`$，多层时 log 行列式逐层累加；耦合层的 Jacobian 是三角阵，行列式等于 $`\exp(\sum_j s_j)`$；去量化后的连续似然是离散对数似然的下界 | 似然与 bits/dim 的报告方式（[14 章](14-evaluation.md)） |
 | 瞬时变量替换 $`\tfrac{d}{dt}\log p_t(x_t)=-\nabla\cdot v(x_t,t)`$ | [06 章](06-sde-probability-flow.md)概率流 ODE 的精确似然；[07 章](07-flow-matching.md)连续性方程与 flow matching |
 
 每节末尾给出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
@@ -237,20 +237,20 @@ D_{\mathrm{KL}}\big(\mathcal N(\mu,\sigma^2)\,\Vert\,\mathcal N(0,1)\big)=\tfrac
 **两项的拉扯。** 重建项希望 $`q_\phi(z\mid x)`$ 又窄又各不相同，好让解码器分清每个 $`x`$；KL 项希望所有 $`q_\phi(z\mid x)`$ 都像先验，这样生成时从 $`p(z)`$ 采的 $`z`$ 落在解码器见过的区域。从信息的角度，KL 项是把 $`x`$ 的信息写进 $`z`$ 要付的“码长”，重建项是剩余信息的码长。
 
 - **去掉 KL 项**得到普通自编码器：重建好，但潜空间没有被约束成先验的形状，从 $`p(z)`$ 采样解码出的不是数据。
-- **给 KL 项乘权重 $`\beta`$** 改变压缩与重建的平衡，目标不再是 $`\log p_\theta`$ 的下界（$`\beta\le1`$ 时）。[11 章](11-latent-tokenizers.md)的潜空间自编码器用极小的 $`\beta`$：它只要一个尺度合适的潜空间，生成交给扩散模型。
+- **给 KL 项乘权重 $`\beta`$** 改变压缩与重建的平衡：$`\beta>1`$ 时目标仍是 $`\log p_\theta`$ 的下界，只是更松；$`\beta\lt 1`$ 时目标等于 ELBO 加上 $`(1-\beta)`$ 倍的 KL 项，不再是下界。[11 章](11-latent-tokenizers.md)的潜空间自编码器用极小的 $`\beta`$：它只要一个尺度合适的潜空间，生成交给扩散模型。
 - **代码里的陷阱：** 重建项对像素求**和**才对应上面的公式。对像素取均值相当于把 KL 权重放大 $`D`$ 倍。
 
 ### 2.5 重参数化：让梯度穿过采样
 
 **问题。** 重建项 $`\mathbb E_{q_\phi(z\mid x)}[\log p_\theta(x\mid z)]`$ 对 $`\theta`$ 求导没有困难：采 $`z`$，反传。对 $`\phi`$ 求导时，$`\phi`$ 出现在“从哪个分布采样”里，采样这个操作不可导。
 
-**不改采样方式会怎样。** 记 $`f(z)=\log p_\theta(x\mid z)`$。把期望写成积分，用 $`\nabla_\phi q_\phi=q_\phi\nabla_\phi\log q_\phi`$：
+**不改采样方式会怎样。** 记被积函数 $`r(z)=\log p_\theta(x\mid z)`$。把期望写成积分，用 $`\nabla_\phi q_\phi=q_\phi\nabla_\phi\log q_\phi`$：
 
 ```math
-\nabla_\phi\,\mathbb E_{q_\phi}[f(z)]=\int f(z)\,\nabla_\phi q_\phi(z)\,dz=\mathbb E_{q_\phi}\big[f(z)\,\nabla_\phi\log q_\phi(z)\big].
+\nabla_\phi\,\mathbb E_{q_\phi}[r(z)]=\int r(z)\,\nabla_\phi q_\phi(z)\,dz=\int r(z)\,q_\phi(z)\,\nabla_\phi\log q_\phi(z)\,dz=\mathbb E_{q_\phi}\big[r(z)\,\nabla_\phi\log q_\phi(z)\big].
 ```
 
-这个 score-function 估计（也叫 REINFORCE）无偏，但它只用到 $`f`$ 的**值**，没用 $`f`$ 的梯度，方差大。
+这个 score-function 估计（也叫 REINFORCE）无偏，但它只用到 $`r`$ 的**值**，没用 $`r`$ 的梯度，方差大。
 
 **重参数化（reparameterization）。** 高斯样本可以写成固定噪声的确定性函数：
 
@@ -261,18 +261,18 @@ z=\mu_\phi(x)+\sigma_\phi(x)\odot\epsilon,\qquad\epsilon\sim\mathcal N(0,I).
 由 01 章高斯线性组合的结论，这样得到的 $`z`$ 服从 $`\mathcal N(\mu_\phi,\mathrm{diag}\,\sigma_\phi^2)`$。期望换成对 $`\epsilon`$ 取，$`\epsilon`$ 的分布不含 $`\phi`$，梯度可以移进期望：
 
 ```math
-\nabla_\phi\,\mathbb E_{q_\phi}[f(z)]=\nabla_\phi\,\mathbb E_{\epsilon}\big[f(\mu_\phi+\sigma_\phi\odot\epsilon)\big]=\mathbb E_{\epsilon}\big[\nabla_\phi f(\mu_\phi+\sigma_\phi\odot\epsilon)\big].
+\nabla_\phi\,\mathbb E_{q_\phi}[r(z)]=\nabla_\phi\,\mathbb E_{\epsilon}\big[r(\mu_\phi+\sigma_\phi\odot\epsilon)\big]=\mathbb E_{\epsilon}\big[\nabla_\phi r(\mu_\phi+\sigma_\phi\odot\epsilon)\big].
 ```
 
-右边就是“采一个 $`\epsilon`$，前向，反传”。梯度经过 $`f`$ 的导数流到 $`\mu_\phi,\sigma_\phi`$，利用了解码器的梯度信息。
+右边就是“采一个 $`\epsilon`$，前向，反传”。梯度经过 $`r`$ 的导数流到 $`\mu_\phi,\sigma_\phi`$，利用了解码器的梯度信息。
 
 **直觉：** 把随机性挪到网络外面，网络内部全是确定性计算，自动微分照常工作。
 
-**图。** 取 $`f(z)=z^2`$、$`q=\mathcal N(\mu,1)`$、$`\mu=1`$，真实梯度 $`\partial_\mu\mathbb E[z^2]=2\mu=2`$。重参数化的单样本估计是 $`2z`$，score-function 的是 $`z^2(z-\mu)`$：
+**图。** 取 $`r(z)=z^2`$、$`q=\mathcal N(\mu,1)`$、$`\mu=1`$。$`\mathbb E[z^2]=\mu^2+1`$，真实梯度是 $`2\mu=2`$。重参数化的单样本估计是 $`\partial_\mu(\mu+\epsilon)^2=2z`$；score-function 的是 $`r(z)\,\partial_\mu\log q(z)=z^2(z-\mu)`$，因为 $`\log q(z)=-\tfrac12(z-\mu)^2+\text{常数}`$：
 
 ![左：两种单样本梯度估计的直方图，均值都是 2，重参数化估计的标准差 2.0，score-function 估计的标准差 5.5 且有长尾。右：潜变量维数从 1 升到 1024，重参数化估计的标准差保持在 2，score-function 估计的标准差从 5 升到约 2000](../assets/book02-reparam-variance.png)
 
-右图：$`f(z)=\Vert z\Vert^2`$ 时，score-function 估计对 $`\mu_1`$ 的梯度要乘上整个 $`f`$ 的值，其他维度的噪声全部混进来；重参数化估计只涉及 $`\partial f/\partial z_1`$，与维数无关。
+右图：$`r(z)=\Vert z\Vert^2`$ 时，score-function 估计对 $`\mu_1`$ 的梯度要乘上整个 $`r`$ 的值，其他维度的噪声全部混进来；重参数化估计只涉及 $`\partial r/\partial z_1`$，与维数无关。
 
 **适用条件：** 重参数化要求 $`z`$ 是连续的、可以写成噪声的可导函数。离散潜变量走另一条路（11 章 VQ-VAE 的直通估计）。
 
@@ -350,43 +350,46 @@ $`K\to\infty`$ 时由大数定律 $`\bar w_K\to p_\theta(x)`$，在 $`w`$ 有界
 
 ### 3.1 D 维变量替换
 
-**问题。** VAE 的积分来自“很多 $`z`$ 都可能生成同一个 $`x`$”。如果生成器 $`x=f_\theta(z)`$ 是**可逆**的，每个 $`x`$ 只对应一个 $`z=f_\theta^{-1}(x)`$，积分消失，只需追踪体积变化。
+**问题。** VAE 的积分来自“很多 $`z`$ 都可能生成同一个 $`x`$”。如果生成器 $`x=g_\theta(z)`$ 是**可逆**的，每个 $`x`$ 只对应一个 $`z=f_\theta(x)`$，其中 $`f_\theta=g_\theta^{-1}`$。积分消失，只需追踪体积变化。
 
-**公式。** 01 章从 CDF 推出一维情形 $`p_X(x)=p_Z(z)/\lvert f'(z)\rvert`$，并说明 $`D`$ 维时导数换成 Jacobian 行列式。几何上：$`z`$ 处边长为 $`\delta`$ 的小立方体被 $`f_\theta`$ 映成一个平行多面体，局部线性近似 $`f_\theta(z+\delta e)\approx f_\theta(z)+J_{f}(z)\,\delta e`$ 说明它的体积是 $`\lvert\det J_f(z)\rvert\,\delta^D`$。小立方体里的概率 $`p_Z(z)\,\delta^D`$ 搬过去后摊在这个新体积上：
-
-```math
-p_\theta(x)=\frac{p_Z(z)}{\lvert\det J_{f}(z)\rvert},\qquad
-\log p_\theta(x)=\log p_Z(z)-\log\lvert\det J_{f}(z)\rvert,\qquad z=f_\theta^{-1}(x),
-```
-
-其中 $`J_f(z)=\partial f_\theta(z)/\partial z`$ 是 $`D\times D`$ 矩阵。体积被拉大的地方密度变小。
-
-**两个方向的写法。** 逆映射的 Jacobian 是原 Jacobian 的逆矩阵，$`\det J_{f^{-1}}(x)=1/\det J_f(z)`$，所以同一公式也写成
+**公式。** 01 章 §1 从 CDF 推出一维情形 $`p_X(x)=p_Z(z)/\lvert g'(z)\rvert`$，并说明 $`D`$ 维时导数换成 Jacobian 行列式。几何上：$`z`$ 处边长为 $`\Delta`$ 的小立方体被 $`g_\theta`$ 映成一个平行多面体，局部线性近似 $`g_\theta(z+\Delta e)\approx g_\theta(z)+J_{g}(z)\,\Delta e`$（$`e`$ 是任一坐标方向）说明它的体积是 $`\lvert\det J_g(z)\rvert\,\Delta^D`$。小立方体里的概率 $`p_Z(z)\,\Delta^D`$ 搬过去后摊在这个新体积上：
 
 ```math
-\log p_\theta(x)=\log p_Z\big(f_\theta^{-1}(x)\big)+\log\lvert\det J_{f^{-1}}(x)\rvert .
+p_\theta(x)=\frac{p_Z(z)}{\lvert\det J_{g}(z)\rvert},\qquad
+\log p_\theta(x)=\log p_Z(z)-\log\lvert\det J_{g}(z)\rvert,\qquad z=f_\theta(x),
 ```
 
-本书记 $`f_\theta`$ 为**潜变量到数据**（生成方向）。Real NVP、Glow 等论文把 $`f`$ 定义为**数据到潜变量**（归一化方向，把数据“归一化”成高斯，名字由此而来），它们的公式是上面第二种写法，log 行列式前是加号。读论文先确认 $`f`$ 的方向。
+其中 $`J_g(z)=\partial g_\theta(z)/\partial z`$ 是 $`D\times D`$ 矩阵。体积被拉大的地方密度变小。下面把它叫第一种写法。
+
+**换成逆映射来写。** 上式要先求出 $`z`$ 再对 $`g_\theta`$ 求 Jacobian。训练时手里只有 $`x`$，直接用 $`f_\theta`$ 更方便。$`f_\theta(g_\theta(z))=z`$ 两边对 $`z`$ 求导，链式法则给出 $`J_f(x)\,J_g(z)=I`$；取行列式并用 $`\det(AB)=\det A\det B`$，得 $`\det J_f(x)=1/\det J_g(z)`$。代入上式：
+
+```math
+\log p_\theta(x)=\log p_Z\big(f_\theta(x)\big)+\log\lvert\det J_{f}(x)\rvert .
+```
+
+这是第二种写法，也是全书的标准写法：$`g_\theta:z\mapsto x`$ 是**生成方向**，$`f_\theta=g_\theta^{-1}:x\mapsto z`$ 是**归一化方向**（把数据“归一化”成高斯，normalizing flow 的名字由此而来）。算似然只用 $`f_\theta`$，log 行列式前是加号；采样只用 $`g_\theta`$。Real NVP 与 Glow 用的是同一套字母。
 
 ### 3.2 多层累加
 
-一层可逆变换表达力有限，把 $`K`$ 层串起来：$`h_0=z`$，$`h_k=f_k(h_{k-1})`$，$`x=h_K`$。
+一层可逆变换表达力有限，把 $`K`$ 层串起来。沿归一化方向记 $`h_K=x`$，$`h_{k-1}=f_k(h_k)`$，$`z=h_0`$，即 $`f_\theta=f_1\circ\cdots\circ f_K`$；生成方向把每层反过来，$`h_k=g_k(h_{k-1})`$，$`g_k=f_k^{-1}`$。
 
 **用到的两个事实。** 复合函数的 Jacobian 是各层 Jacobian 的乘积（链式法则）；乘积的行列式等于行列式的乘积。
 
 ```math
-J_f(z)=J_{f_K}(h_{K-1})\cdots J_{f_2}(h_1)\,J_{f_1}(h_0),\qquad
-\det J_f(z)=\prod_{k=1}^{K}\det J_{f_k}(h_{k-1}).
+J_f(x)=J_{f_1}(h_1)\,J_{f_2}(h_2)\cdots J_{f_K}(h_K),\qquad
+\det J_f(x)=\prod_{k=1}^{K}\det J_{f_k}(h_k).
 ```
 
-取绝对值再取 log，乘积变成和：
+取绝对值再取 log，乘积变成和，代入 §3.1 的公式：
 
 ```math
-\log p_\theta(x)=\log p_Z(z)-\sum_{k=1}^{K}\log\lvert\det J_{f_k}(h_{k-1})\rvert .
+\log p_\theta(x)=\log p_Z(z)+\sum_{k=1}^{K}\log\lvert\det J_{f_k}(h_k)\rvert
+=\log p_Z(z)-\sum_{k=1}^{K}\log\lvert\det J_{g_k}(h_{k-1})\rvert .
 ```
 
-**直觉：** 每过一层，log 密度记一笔体积账，总账是各层之和。训练时从 $`x`$ 出发逐层求逆得到 $`z`$，沿途累加每层的 log 行列式，最大化上式；采样时从 $`z\sim p_Z`$ 出发逐层正向。
+第二个等号对每一层用了 §3.1 的 $`\det J_{f_k}(h_k)=1/\det J_{g_k}(h_{k-1})`$。
+
+**直觉：** 每过一层，log 密度记一笔体积账，总账是各层之和。训练时从 $`x`$ 出发依次过 $`f_K,\ldots,f_1`$ 得到 $`z`$，沿途累加每层的 log 行列式，最大化上式；采样时从 $`z\sim p_Z`$ 出发依次过 $`g_1,\ldots,g_K`$。
 
 归一化流（normalizing flow）对每一层有两个要求：逆映射算得动；Jacobian 行列式算得动。一般 $`D\times D`$ 矩阵的行列式要 $`O(D^3)`$ 运算，仅构造 Jacobian 就要 $`D`$ 次反传；$`D=3072`$ 时每个样本每层 $`D^3\approx2.9\times10^{10}`$。流模型的架构设计就是在找行列式便宜又足够灵活的层。
 
@@ -423,6 +426,8 @@ h_a=h'_a,\qquad h_b=\big(h'_b-t(h'_a)\big)\odot\exp\!\big(-s(h'_a)\big).
 **$`s,t`$ 本身不需要求逆。** 这是耦合层的关键：可逆性由“一半不动”的结构保证，网络可以任意复杂。用 $`\exp(s)`$ 而不是直接输出缩放系数，保证缩放恒正、层恒可逆。
 
 **直觉：** 以 $`h_a`$ 为条件，对 $`h_b`$ 做逐元素仿射变换。逐元素变换的体积变化只是各缩放系数的乘积。
+
+**放在哪个方向。** 正向和逆向的成本相同，耦合层当作 $`f_k`$ 还是 $`g_k`$ 都可以。Real NVP 把它放在归一化方向：$`h\mapsto h'`$ 是某一层 $`f_k`$，训练时一次前向就得到 $`z`$ 和 $`\sum_j s_j`$，采样时调用上面的逆映射。下面的代码和图都按这个方向写。
 
 **代码。** `s.sum()` 对应 $`\log\lvert\det J\rvert=\sum_j s_j`$；打印完整 Jacobian 看它的形状。
 
@@ -462,7 +467,7 @@ print(logdet.item(), torch.linalg.slogdet(J)[1].item(), (coupling_inverse(hp) - 
 
 **一层不够：交替分割。** 单层耦合让 $`h_a`$ 原封不动。相邻层交换 $`a,b`$ 的角色，两层之后每一维都被变换过。图像上 Real NVP 用棋盘格掩码和通道掩码划分两半，并在几层之后把一半变量直接送到输出（多尺度结构），减少后续层的计算。
 
-**图。** 在二维双月数据上训练 6 层耦合层（两维交替），最大化 §3.2 的精确 log 似然：
+**图。** 在二维双月数据上训练 6 层耦合层（两维交替，每层是一个 $`f_k`$），最大化 §3.2 的精确 log 似然；采样时从 $`z`$ 出发逐层求逆，即依次过 $`g_k`$：
 
 ![五格图。前四格：从标准高斯采的 3000 个点（按角度着色）依次逆向经过 0、2、4、6 层耦合层，圆形点云被逐步弯折成两个月牙，颜色保持连续。第五格：模型的精确密度热图，两条月牙状高密度带与橙色数据点重合，两个月牙之间有一条很淡的细丝相连](../assets/book02-coupling-flow.png)
 
@@ -472,7 +477,7 @@ print(logdet.item(), torch.linalg.slogdet(J)[1].item(), (coupling_inverse(hp) - 
 
 - **NICE** 是耦合层的起点，用加性耦合 $`h'_b=h_b+t(h_a)`$。Jacobian 对角线全是 1，$`\det J=1`$，体积处处不变，只在最后加一个逐维缩放层来改变体积。
 - **Real NVP** 加入 $`\exp(s)`$ 缩放（NVP 是 non-volume preserving），并给出卷积掩码、多尺度结构、可逆的 batch norm。
-- **Glow** 把固定的交替分割换成可学习的可逆 $`1\times1`$ 卷积：每个空间位置乘同一个 $`C\times C`$ 矩阵 $`W`$，log 行列式是 $`HW\cdot\log\lvert\det W\rvert`$，只需算一个 $`C\times C`$ 的行列式。
+- **Glow** 把固定的交替分割换成可学习的可逆 $`1\times1`$ 卷积：输入是 $`h\times w\times c`$ 的特征图，每个空间位置乘同一个 $`c\times c`$ 矩阵 $`W`$。整层的 Jacobian 是 $`hw`$ 个 $`W`$ 组成的块对角阵，log 行列式是 $`h\cdot w\cdot\log\lvert\det W\rvert`$，只需算一个 $`c\times c`$ 的行列式。
 - **代价。** 流要求输入输出同维，不能像 VAE 那样压缩；每层只变换一部分变量，需要很多层；可逆性带来上图那样的拓扑限制。在图像似然上，同期的流落后于自回归模型（CIFAR-10 上 Real NVP 为 3.49 bits/dim，PixelRNN 为 3.00，数字来自 Real NVP 论文的表 1），但流一次前向就能采样。
 - **替代方案。** 让每一维的变换依赖前面所有维（自回归流），Jacobian 也是三角阵，表达力更强，但采样或求密度之一要串行 $`D`$ 步。耦合层是“只分两组”的自回归流，两个方向都并行。
 
@@ -510,7 +515,7 @@ P_\theta(x)=\int_{[0,1)^D}p_\theta(x+u)\,du=\mathbb E_{u}\big[p_\theta(x+u)\big]
 
 Real NVP 还做了一步 logit 变换把 $`[0,1)`$ 拉到整个实轴，这一步的 log 行列式同样计入。漏掉任何一步预处理的 Jacobian，报告的 bits/dim 就和别人不在同一个单位上。
 
-**推导起点：** 小立方体的概率守恒 $`p_Z(z)\delta^D=p_\theta(x)\lvert\det J\rvert\delta^D`$；链式法则与 $`\det(AB)=\det A\det B`$；分块三角矩阵的行列式；$`P_\theta(x)=\mathbb E_u[p_\theta(x+u)]`$ 加 Jensen。
+**推导起点：** 小立方体的概率守恒 $`p_Z(z)\Delta^D=p_\theta(x)\lvert\det J_g(z)\rvert\Delta^D`$；$`J_f(x)J_g(z)=I`$；链式法则与 $`\det(AB)=\det A\det B`$；分块三角矩阵的行列式；$`P_\theta(x)=\mathbb E_u[p_\theta(x+u)]`$ 加 Jensen。
 
 ## 4. 连续归一化流：把层数推到无穷
 
@@ -525,10 +530,10 @@ x_{t+h}=x_t+h\,v_\theta(x_t,t),
 $`h`$ 是很小的步长，$`v_\theta`$ 是任意网络。$`h`$ 足够小时这个映射接近恒等，自然可逆。令 $`h\to0`$、层数趋于无穷，得到常微分方程
 
 ```math
-\frac{dx_t}{dt}=v_\theta(x_t,t),\qquad x_0\sim p_0=\mathcal N(0,I),
+\frac{dx_t}{dt}=v_\theta(x_t,t),\qquad x_t\big\vert_{t=0}=z,\quad z\sim p_0=\mathcal N(0,I),
 ```
 
-$`v_\theta`$ 叫速度场。从 $`t=0`$ 积到 $`t=1`$ 的映射 $`x_0\mapsto x_1`$ 就是生成器，$`x_t`$ 的分布记作 $`p_t`$。这是连续归一化流（continuous normalizing flow, CNF）。本书的时间方向：**0 是噪声，1 是数据**。
+$`v_\theta`$ 叫速度场。把轨迹在 $`t=1`$ 的状态记作 $`x`$，从 $`t=0`$ 积到 $`t=1`$ 的映射 $`z\mapsto x`$ 就是生成器 $`g_\theta`$；$`x_t`$ 的分布记作 $`p_t`$，所以 $`p_0`$ 是噪声分布，$`p_1`$ 是模型分布 $`p_\theta`$。这是连续归一化流（continuous normalizing flow, CNF）。时间用全书的流时间：**$`t=0`$ 是噪声，$`t=1`$ 是数据**；带下标的 $`x_t`$ 只表示轨迹上的中间状态，两个端点分别写 $`z`$ 和 $`x`$。
 
 主线图在这里第一次出现“路径”：$`p_0\to p_t\to p_1`$ 是一条概率路径，由速度场刻画。
 
@@ -536,19 +541,25 @@ $`v_\theta`$ 叫速度场。从 $`t=0`$ 积到 $`t=1`$ 的映射 $`x_0\mapsto x_
 
 **目标。** 沿一条轨迹 $`x_t`$，$`\log p_t(x_t)`$ 怎样随时间变化。
 
-**第一步：一小步的 Jacobian。** 记 $`A=\partial v_\theta(x_t,t)/\partial x`$（$`D\times D`$ 矩阵）。ODE 的解在一小步内满足 $`x_{t+h}=x_t+h\,v_\theta(x_t,t)+O(h^2)`$（Taylor 展开），所以 $`x_t\mapsto x_{t+h}`$ 的 Jacobian 是
+**第一步：一小步的 Jacobian。** 记 $`A=\partial v_\theta(x_t,t)/\partial x`$（$`D\times D`$ 矩阵）。ODE 的解在一小步内满足 $`x_{t+h}=x_t+h\,v_\theta(x_t,t)+O(h^2)`$（对 $`t`$ 的 Taylor 展开）。两边对 $`x_t`$ 求导，$`v_\theta`$ 足够光滑时余项的导数仍是 $`O(h^2)`$，所以 $`x_t\mapsto x_{t+h}`$ 的 Jacobian 是
 
 ```math
 J_h=I+hA+O(h^2).
 ```
 
-**第二步：行列式展开到一阶。** 行列式是“每行每列各取一个元素相乘，再带符号求和”。$`I+hA`$ 的对角元是 $`1+hA_{ii}`$，非对角元是 $`hA_{ij}`$。全取对角元的那一项是
+**第二步：行列式展开到一阶。** 行列式的定义（Leibniz 公式）是“每行每列各取一个元素相乘，再带符号求和”：对 $`D\times D`$ 矩阵 $`M`$，
+
+```math
+\det M=\sum_{\pi}\mathrm{sgn}(\pi)\prod_{i=1}^{D}M_{i,\pi(i)},
+```
+
+求和遍历 $`\{1,\ldots,D\}`$ 的全部排列 $`\pi`$。取 $`M=I+hA`$，它的对角元是 $`1+hA_{ii}`$，非对角元是 $`hA_{ij}`$。恒等排列 $`\pi(i)=i`$ 对应全取对角元的那一项，符号为正：
 
 ```math
 \prod_{i=1}^{D}(1+hA_{ii})=1+h\sum_{i=1}^{D}A_{ii}+O(h^2).
 ```
 
-其余每一项至少取了两个非对角元（一个排列若不是恒等排列，至少有两个位置不在对角线上），因此是 $`O(h^2)`$。$`J_h`$ 中的 $`O(h^2)`$ 修正也只贡献 $`O(h^2)`$。所以
+其余每一项至少取了两个非对角元：排列若把某个 $`i`$ 送到 $`j\ne i`$，它就不能再把 $`j`$ 送到 $`j`$（$`j`$ 已被占用），所以至少有两个位置不在对角线上。每个非对角元带一个因子 $`h`$，这些项都是 $`O(h^2)`$。$`J_h`$ 中的 $`O(h^2)`$ 修正也只贡献 $`O(h^2)`$。所以
 
 ```math
 \det J_h=1+h\,\mathrm{tr}(A)+O(h^2),\qquad\log\det J_h=h\,\mathrm{tr}(A)+O(h^2),
@@ -556,7 +567,7 @@ J_h=I+hA+O(h^2).
 
 第二式用了 $`\log(1+\epsilon)=\epsilon+O(\epsilon^2)`$。
 
-**第三步：代入离散变量替换。** $`h`$ 小时 $`\det J_h>0`$，映射可逆，§3.1 的公式适用：
+**第三步：代入离散变量替换。** $`h`$ 小时 $`\det J_h>0`$，映射可逆。把 $`x_t\mapsto x_{t+h}`$ 当作 §3.1 的生成映射 $`g`$，用第一种写法 $`\log p_\theta(x)=\log p_Z(z)-\log\lvert\det J_g(z)\rvert`$：
 
 ```math
 \log p_{t+h}(x_{t+h})=\log p_t(x_t)-\log\det J_h=\log p_t(x_t)-h\,\mathrm{tr}(A)+O(h^2).
@@ -572,17 +583,17 @@ $`\mathrm{tr}(\partial v/\partial x)=\sum_i\partial v_i/\partial x_i`$ 就是速
 
 **直觉：** 散度衡量一小团粒子的体积膨胀速率。$`\nabla\cdot v>0`$ 的地方轨迹散开，同样多的概率摊到更大的体积上，密度下降；$`\nabla\cdot v\lt 0`$ 的地方轨迹收拢，密度上升。离散流里昂贵的 $`\log\lvert\det\rvert`$ 在无穷小极限下变成了线性的迹。
 
-**积分形式。** 沿轨迹从 0 积到 1：
+**积分形式。** 沿连接 $`z`$（$`t=0`$）与 $`x`$（$`t=1`$）的那条轨迹，把上式从 0 积到 1：
 
 ```math
-\log p_1(x_1)=\log p_0(x_0)-\int_0^1\nabla\cdot v_\theta(x_t,t)\,dt .
+\log p_1(x)=\log p_0(z)-\int_0^1\nabla\cdot v_\theta(x_t,t)\,dt .
 ```
 
-对照 §3.2：求和 $`\sum_k\log\lvert\det J_{f_k}\rvert`$ 变成了积分 $`\int\nabla\cdot v\,dt`$。
+对照 §3.2 的生成方向写法 $`\log p_\theta(x)=\log p_Z(z)-\sum_k\log\lvert\det J_{g_k}\rvert`$：对层求和变成了对时间积分，每层的 $`\log\lvert\det J_{g_k}\rvert`$ 变成了 $`\nabla\cdot v\,dt`$。
 
-**解析检查。** 取 $`v(x)=ax`$。散度是 $`aD`$，所以 $`\log p_1(x_1)=\log p_0(x_0)-aD`$。直接解：$`x_1=e^ax_0`$ 是每维乘 $`e^a`$ 的缩放，01 章的缩放公式给出 $`\log p_1(x_1)=\log p_0(x_0)-D\log e^a`$，一致。
+**解析检查。** 取 $`v(x)=ax`$（这里 $`a`$ 是常数）。散度是 $`\sum_i\partial(ax_i)/\partial x_i=aD`$，所以 $`\log p_1(x)=\log p_0(z)-aD`$。直接解 ODE：$`x=e^az`$ 是每维乘 $`e^a`$ 的缩放，01 章的缩放公式给出 $`\log p_1(x)=\log p_0(z)-D\log e^a=\log p_0(z)-aD`$，一致。
 
-**适用条件：** $`v_\theta`$ 对 $`x`$ 满足 Lipschitz 条件、对 $`t`$ 连续时，ODE 从每个初值出发的解存在且唯一，轨迹互不相交，$`x_0\mapsto x_1`$ 自动可逆。有限权重、tanh 或 ReLU 激活的网络满足这个条件。
+**适用条件：** $`v_\theta`$ 对 $`x`$ 满足 Lipschitz 条件、对 $`t`$ 连续时，ODE 从每个初值出发的解存在且唯一，轨迹互不相交，$`z\mapsto x`$ 自动可逆。有限权重、tanh 或 ReLU 激活的网络满足这个条件。
 
 ### 4.3 两种视角：跟着粒子走与站在原地看
 
@@ -608,22 +619,22 @@ $`\mathrm{tr}(\partial v/\partial x)=\sum_i\partial v_i/\partial x_i`$ 就是速
 
 **图。** 一维速度场 $`v(x)=\sin x`$，初始分布 $`\mathcal N(0,1)`$：
 
-![左：x-t 平面上 25 条轨迹，底色是散度 cos x；原点附近散度为正（红），轨迹散开，x=±π 附近散度为负（蓝），轨迹收拢。中：三条轨迹上的 log 密度随时间的变化，从 x_0=0 出发的轨迹一直在正散度区，log 密度线性下降 1 nat；从 x_0=2.5 出发的轨迹在负散度区，log 密度上升。右：t=1 的密度呈双峰，由瞬时变量替换公式积分得到的曲线与 40 万个粒子的直方图重合，原来的单峰高斯用虚线标出](../assets/book02-cnf-divergence.png)
+![左：x-t 平面上 25 条轨迹，底色是散度 cos x；原点附近散度为正（红），轨迹散开，x=±π 附近散度为负（蓝），轨迹收拢。中：三条轨迹上的 log 密度随时间的变化，从 z=0 出发的轨迹一直在正散度区，log 密度线性下降 1 nat；从 z=2.5 出发的轨迹在负散度区，log 密度上升。右：t=1 的密度呈双峰，由瞬时变量替换公式积分得到的曲线与 40 万个粒子的直方图重合，原来的单峰高斯用虚线标出](../assets/book02-cnf-divergence.png)
 
-从 $`x_0=0`$ 出发的粒子不动（$`\sin0=0`$），但那里散度是 $`\cos0=1`$，周围的粒子在离开，所以它的 log 密度每单位时间下降 1 nat。
+从 $`z=0`$ 出发的粒子不动（$`\sin0=0`$），但那里散度是 $`\cos0=1`$，周围的粒子在离开，所以它的 log 密度每单位时间下降 1 nat。
 
 ### 4.4 计算似然：增广 ODE 与散度的成本
 
-**算一个数据点的似然。** 给定数据 $`x_1`$，把状态和 log 密度的累积量拼在一起，从 $`t=1`$ 倒着积到 $`t=0`$：
+**算一个数据点的似然。** 给定数据 $`x`$，把状态 $`x_t`$ 和散度的累积量 $`c_t`$ 拼成一个增广状态，从 $`t=1`$（$`x_t=x`$，$`c_1=0`$）倒着积到 $`t=0`$：
 
 ```math
-\frac{d}{dt}\begin{pmatrix}x_t\\ \ell_t\end{pmatrix}=\begin{pmatrix}v_\theta(x_t,t)\\ -\nabla\cdot v_\theta(x_t,t)\end{pmatrix},\qquad
-\log p_1(x_1)=\log p_0(x_0)-\int_0^1\nabla\cdot v_\theta\,dt .
+\frac{d}{dt}\begin{pmatrix}x_t\\ c_t\end{pmatrix}=\begin{pmatrix}v_\theta(x_t,t)\\ -\nabla\cdot v_\theta(x_t,t)\end{pmatrix},\qquad
+c_0=\int_0^1\nabla\cdot v_\theta(x_t,t)\,dt .
 ```
 
-到达 $`x_0`$ 后用高斯密度算 $`\log p_0(x_0)`$，再减去沿途累积的散度积分。
+到达 $`t=0`$ 时状态就是 $`z`$，用高斯密度算 $`\log p_0(z)`$，再减去累积量：$`\log p_1(x)=\log p_0(z)-c_0`$。这一趟求解算出的就是 $`f_\theta(x)=z`$ 和 $`\log\lvert\det J_f(x)\rvert=-c_0`$。
 
-**代码。** `divergence` 对应 $`\nabla\cdot v=\sum_i\partial v_i/\partial x_i`$；`integral` 对应 $`\int_0^1\nabla\cdot v\,dt`$；最后一行对应积分形式的公式。速度场取 $`v=ax`$ 以便和闭式比较。
+**代码。** `divergence` 对应 $`\nabla\cdot v=\sum_i\partial v_i/\partial x_i`$；`integral` 对应 $`c_0=\int_0^1\nabla\cdot v\,dt`$；`z` 是轨迹在 $`t=0`$ 的端点；`log_p1` 一行对应积分形式的公式。速度场取 $`v=ax`$ 以便和闭式比较。
 
 ```python
 import math, torch
@@ -636,14 +647,15 @@ def divergence(x, t):                                # ∇·v = Σ_i ∂v_i/∂x
     out = v(x, t)
     return sum(torch.autograd.grad(out[:, i].sum(), x, retain_graph=True)[0][:, i] for i in range(D))
 
-x1 = torch.randn(5, D)                               # 要算似然的数据点（t=1）
-x, integral, h = x1.clone(), torch.zeros(5), 1.0 / steps
+x_data = torch.randn(5, D)                           # 要算似然的数据点 x（t=1）
+x, integral, h = x_data.clone(), torch.zeros(5), 1.0 / steps
 for k in range(steps):                               # 从 t=1 倒着积到 t=0
     t = 1 - k * h
     integral += h * divergence(x, t).detach()        # 累加 ∫ ∇·v dt
     x = (x - h * v(x, t)).detach()                   # x_{t-h} = x_t - h v
-log_p1 = -0.5 * (x ** 2).sum(1) - 0.5 * D * math.log(2 * math.pi) - integral   # log p_0(x_0) - ∫∇·v dt
-exact = -0.5 * (x1 ** 2).sum(1) / math.exp(2 * a) - 0.5 * D * math.log(2 * math.pi * math.exp(2 * a))
+z = x                                                # 轨迹在 t=0 的端点
+log_p1 = -0.5 * (z ** 2).sum(1) - 0.5 * D * math.log(2 * math.pi) - integral   # log p_0(z) - ∫∇·v dt
+exact = -0.5 * (x_data ** 2).sum(1) / math.exp(2 * a) - 0.5 * D * math.log(2 * math.pi * math.exp(2 * a))
 print(log_p1, exact)
 ```
 
@@ -657,7 +669,7 @@ print(log_p1, exact)
 \mathbb E\big[\varepsilon^\top A\,\varepsilon\big]=\sum_{i,j}A_{ij}\,\mathbb E[\varepsilon_i\varepsilon_j]=\sum_iA_{ii}=\mathrm{tr}(A).
 ```
 
-$`\varepsilon^\top A=\varepsilon^\top\partial v/\partial x`$ 是一次向量-Jacobian 乘积，即一次反传。于是每步的散度估计从 $`D`$ 次反传降到 1 次，估计无偏。FFJORD 用它把 CNF 扩展到图像，速度场可以是不受结构限制的网络。
+$`\varepsilon^\top A=\varepsilon^\top\partial v/\partial x`$ 是一次向量-Jacobian 乘积，即一次反传。于是每步的散度估计从 $`D`$ 次反传降到 1 次，估计无偏。FFJORD（2018）用它把 CNF 扩展到图像，速度场可以是不受结构限制的网络。
 
 ```python
 A = torch.randn(D, D); eps = torch.randn(100000, D)
@@ -680,7 +692,7 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 | | 自回归 | VAE | 耦合流 | 连续流 |
 | --- | --- | --- | --- | --- |
 | 运输方式 | 按坐标顺序逐个生成 | $`z`$ 经随机解码器一步到 $`x`$ | $`z`$ 经可逆网络一步到 $`x`$ | 沿速度场从 $`p_0`$ 走到 $`p_1`$ |
-| $`\log p_\theta(x)`$ | 精确，$`\sum_i\log p_\theta(x_i\mid x_{\lt i})`$ | 下界，重建项减 KL 项 | 精确，$`\log p_Z-\sum_k\log\lvert\det J_k\rvert`$ | 精确，$`\log p_0-\int\nabla\cdot v\,dt`$ |
+| $`\log p_\theta(x)`$ | 精确，$`\sum_i\log p_\theta(x_i\mid x_{\lt i})`$ | 下界，重建项减 KL 项 | 精确，$`\log p_Z(f(x))+\sum_k\log\lvert\det J_{f_k}\rvert`$ | 精确，$`\log p_0(z)-\int_0^1\nabla\cdot v\,dt`$ |
 | 训练一步的成本 | 1 次前向 | 1 次前向 | 1 次前向 | 解一次 ODE |
 | 采样成本 | $`D`$ 次前向 | 1 次 | 1 次 | 解一次 ODE |
 | 网络限制 | 因果结构 | 无 | 可逆、同维、行列式易算 | 无（Lipschitz） |
@@ -700,7 +712,7 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 - 公式：$`\mathcal L=-D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z))+\mathbb E_{q_\phi}[\log p_\theta(x\mid z)]`$；$`z=\mu+\sigma\odot\epsilon`$。
 - 留下：下界有多松（IWAE）；对角高斯后验太弱（用流增强后验，Rezende & Mohamed 2015）；样本模糊（VQ-VAE、VQGAN、潜空间扩散，11 章）。
 
-**NICE**（应读）· Dinh, Krueger & Bengio, *NICE: Non-linear Independent Components Estimation*, 2014, [arXiv:1410.8516](https://arxiv.org/abs/1410.8516)
+**NICE**（应读）· Dinh, Krueger & Bengio, *NICE: Non-linear Independent Components Estimation*, ICLR 2015 Workshop, [arXiv:1410.8516](https://arxiv.org/abs/1410.8516)
 - 问题：想要精确似然、精确推断、一步采样同时成立。
 - 想法：用可逆网络做变量替换；加性耦合层让逆和行列式都平凡。
 - 公式：$`h'_b=h_b+t(h_a)`$，$`\det J=1`$。
@@ -727,19 +739,19 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 **Real NVP**（必读）· Dinh, Sohl-Dickstein & Bengio, *Density Estimation using Real NVP*, ICLR 2017, [arXiv:1605.08803](https://arxiv.org/abs/1605.08803)
 - 问题：NICE 的体积保持层表达力不足，图像上效果差。
 - 想法：仿射耦合层，三角 Jacobian；棋盘格与通道掩码；多尺度结构。
-- 公式：$`y_{d+1:D}=x_{d+1:D}\odot\exp(s(x_{1:d}))+t(x_{1:d})`$，$`\log\lvert\det J\rvert=\sum_js_j`$。
+- 公式（论文记号，耦合层从 $`x`$ 到 $`y`$）：$`y_{d+1:D}=x_{d+1:D}\odot\exp(s(x_{1:d}))+t(x_{1:d})`$，$`\log\lvert\det J\rvert=\sum_js_j`$。
 - 留下：固定的变量划分和置换（Glow）；每层必须专门设计（连续流）。
 
 **Neural ODE**（必读）· Chen, Rubanova, Bettencourt & Duvenaud, *Neural Ordinary Differential Equations*, NeurIPS 2018, [arXiv:1806.07366](https://arxiv.org/abs/1806.07366)
 - 问题：残差网络的层数趋于无穷时是什么；流模型的行列式瓶颈能否绕开。
 - 想法：用网络参数化 ODE 的右端；伴随法以常数内存求梯度；连续时间下 log 密度的变化只需要迹。
-- 公式：$`\tfrac{d}{dt}\log p(z(t))=-\mathrm{tr}(\partial f/\partial z)`$。
+- 公式：$`\tfrac{d}{dt}\log p_t(x_t)=-\mathrm{tr}(\partial v_\theta/\partial x)`$（论文 Theorem 1，那里状态写 $`z(t)`$、右端写 $`f`$）。
 - 留下：精确迹仍要 $`O(D)`$ 次反传（FFJORD）；训练要反复解 ODE（flow matching，07 章）。
 
 **Glow**（应读）· Kingma & Dhariwal, *Glow: Generative Flow with Invertible 1×1 Convolutions*, NeurIPS 2018, [arXiv:1807.03039](https://arxiv.org/abs/1807.03039)
 - 问题：耦合层之间固定的通道置换是手工设计的。
 - 想法：每步流由 actnorm、可逆 $`1\times1`$ 卷积、仿射耦合三层组成；$`1\times1`$ 卷积是可学习的广义置换。
-- 公式：$`1\times1`$ 卷积的 $`\log\lvert\det\rvert=HW\cdot\log\lvert\det W\rvert`$。
+- 公式：$`h\times w\times c`$ 特征图上 $`1\times1`$ 卷积的 $`\log\lvert\det\rvert=h\cdot w\cdot\log\lvert\det W\rvert`$（论文式 (9)）。
 - 留下：达到同等似然需要的参数量和层数远多于自回归模型；离散流在图像生成上此后被扩散取代。
 
 **FFJORD**（应读）· Grathwohl, Chen, Bettencourt, Sutskever & Duvenaud, *FFJORD: Free-form Continuous Dynamics for Scalable Reversible Generative Models*, ICLR 2019, [arXiv:1810.01367](https://arxiv.org/abs/1810.01367)
@@ -755,18 +767,18 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 **VAE（1312.6114）**
 
 - 先读 §2.2「The variational bound」：式 (1) 是本章 §2.3 的 $`\log p=D_{\mathrm{KL}}+\mathcal L`$；式 (2) 是 ELBO 的联合形式；式 (3) 是重建项减 KL 项。
-- 再读 §2.3–2.4：式 (4)–(5) 引入重参数化 $`\tilde z=g_\phi(\epsilon,x)`$；式 (6) 是通用估计器，式 (7) 是 KL 用闭式的版本（实际使用的那个），式 (8) 是 minibatch 版本。§2.4 列出哪些分布可以重参数化。
+- 再读 §2.3–2.4：§2.3 的式 (4)–(5) 引入重参数化 $`\tilde z=g_\phi(\epsilon,x)`$（这个 $`g_\phi`$ 是编码器的采样函数，与本章 §3 的生成映射 $`g_\theta`$ 无关）；式 (6) 是通用估计器，式 (7) 是 KL 用闭式的版本（实际使用的那个），式 (8) 是 minibatch 版本。§2.4 列出哪些分布可以重参数化。
 - 然后读 §3「Example: Variational Auto-Encoder」式 (9)–(10) 与附录 B：高斯 KL 闭式，即本章 §2.4 的结果按潜变量维数求和。附录 C 给出 Bernoulli 与高斯解码器。
-- 可以先跳过：§2.1 中关于参数后验的讨论、附录 D–F（边缘似然估计器、Monte Carlo EM、对参数做变分贝叶斯）。
+- 可以先跳过：附录 D–F（边缘似然估计器、Monte Carlo EM、对参数做变分贝叶斯）。
 - 符号对照：论文的 $`\mathcal L(\theta,\phi;x^{(i)})`$ 是本章的 $`\mathcal L(x)`$；$`g_\phi(\epsilon,x)`$ 是 $`\mu_\phi(x)+\sigma_\phi(x)\odot\epsilon`$；$`L`$ 是每个数据点的 $`z`$ 样本数（论文取 1），$`M`$ 是 batch 大小；先验写作 $`p_\theta(z)`$，取标准高斯时不含参数。
 
 **Real NVP（1605.08803）**
 
-- 先读 §3.1「Change of variable formula」式 (2)–(3)，注意方向：论文的 $`f:\mathcal X\to\mathcal Z`$ 是**数据到潜变量**，$`g=f^{-1}`$ 才是生成方向。论文的 $`f`$ 是本章的 $`f_\theta^{-1}`$，式 (3) 是本章 §3.1 的第二种写法，log 行列式前是加号。
-- 再读 §3.2「Coupling layers」式 (4)–(5) 与 §3.3「Properties」：式 (6) 是三角 Jacobian，式 (7)–(8) 是逆映射。论文的耦合层从 $`x`$ 到 $`y`$，对应本章从 $`h`$ 到 $`h'`$；$`s,t`$ 含义相同。
+- 先读 §3.1「Change of variable formula」式 (2)–(3)。论文的 $`f:\mathcal X\to\mathcal Z`$ 是数据到潜变量，$`g=f^{-1}`$ 是生成方向，与本章的 $`f_\theta`$、$`g_\theta`$ 一致；式 (3) 就是本章 §3.1 的第二种写法，log 行列式前是加号。论文 §2 的式 (1) 用生成器 $`g`$ 写同一条公式，对应本章 §3.1 的第一种写法。
+- 再读 §3.2「Coupling layers」式 (4)–(5) 与 §3.3「Properties」：式 (6) 是三角 Jacobian，式 (7)–(8) 是逆映射。论文的耦合层从 $`x`$ 到 $`y`$，是 $`f`$ 的一层，对应本章从 $`h`$ 到 $`h'`$；$`s,t`$ 含义相同。
 - 然后读 §3.4「Masked convolution」式 (9)（用二值掩码 $`b`$ 写的耦合层，棋盘格与通道掩码）和 §3.5「Combining coupling layers」式 (10)–(12)（交替分割、行列式与逆的复合）。
 - §3.6「Multi-scale architecture」式 (13)–(16) 读懂“每个尺度送出一半变量”即可；§3.7 的 batch norm 可以先跳过。
-- §4.1「Procedure」第一段是预处理：像素加噪后位于 $`[0,256]^D`$，再做 $`\mathrm{logit}(\alpha+(1-\alpha)x/256)`$，$`\alpha=0.05`$，对应本章 §3.5 的 bits/dim 换算。
+- §4.1「Procedure」开头是预处理：像素加噪后位于 $`[0,256]^D`$，再做 $`\mathrm{logit}(\alpha+(1-\alpha)x/256)`$，$`\alpha=0.05`$，对应本章 §3.5 的 bits/dim 换算。
 
 **Neural ODE（1806.07366）**
 
@@ -774,9 +786,9 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 - 证明在附录 A。论文的路线是把 $`\varepsilon`$ 时间的流映射记作 $`T_\varepsilon`$（式 (14)），用 L'Hôpital 法则和行列式导数的 Jacobi 公式求极限；本章 §4.2 用行列式的一阶展开，结论相同。附录 A.2 把定理与 Liouville 方程（无扩散项的 Fokker–Planck 方程，即本章 §4.3 的连续性方程）联系起来，读 06 章前值得看一遍。
 - 为理解训练成本，读 §2 的伴随法：式 (3)–(5) 与 Algorithm 1。§6「Scope and Limitations」的 Uniqueness 一段是本章 §4.2 适用条件的出处。
 - 可以先跳过：§3（用 ODE 替换残差网络做分类）、§5（时间序列的 latent ODE）。
-- 符号对照：论文的状态 $`z(t)`$ 是本章的 $`x_t`$，右端 $`f(z(t),t,\theta)`$ 是本章的速度场 $`v_\theta(x_t,t)`$；论文把沿轨迹的导数写成 $`\partial\log p(z(t))/\partial t`$，含义是本章的全导数 $`\tfrac{d}{dt}\log p_t(x_t)`$；论文的积分区间是 $`[t_0,t_1]`$，本章固定为噪声在 0、数据在 1。
+- 符号对照：论文的状态 $`z(t)`$ 是本章的 $`x_t`$，右端 $`f(z(t),t,\theta)`$ 是本章的速度场 $`v_\theta(x_t,t)`$（不是本章表示逆映射的 $`f_\theta`$）；论文把沿轨迹的导数写成 $`\partial\log p(z(t))/\partial t`$，含义是本章的全导数 $`\tfrac{d}{dt}\log p_t(x_t)`$；论文的积分区间是 $`[t_0,t_1]`$，本章固定为噪声 $`z`$ 在 $`t=0`$、数据 $`x`$ 在 $`t=1`$。
 
-应读论文的入口：PixelRNN 读 §2（式 (1)–(2) 的分解与 256 类 softmax）和 §3.4–3.5（掩码与 PixelCNN）；IWAE 读 §3（式 (8) 的定义、Theorem 1 即式 (10)，证明在附录 A）和 §3.1 的归一化权重梯度（式 (13)–(14)）；NICE 读加性耦合层与末端缩放层两部分；Glow 读描述三种层及其 log 行列式的方法一节；FFJORD 读用 Hutchinson 估计给出无偏 log 密度的一节。
+应读论文的入口：PixelRNN 读 §2（§2.1 式 (1)–(2) 的分解，§2.2 把像素当作离散变量）和 §3.4–3.5（掩码卷积与 PixelCNN）；IWAE 读 §3（式 (8) 的定义、Theorem 1 即式 (10)，证明在附录 A）和 §3.1 的归一化权重梯度（式 (13)–(14)）；NICE 读加性耦合层与末端缩放层两部分（论文的 $`f`$ 同样是数据到潜变量）；Glow 读 §3 与其中的表 1（actnorm、可逆 $`1\times1`$ 卷积、仿射耦合三种层各自的逆与 log 行列式），§3.2 的式 (9) 是 $`1\times1`$ 卷积的 log 行列式；FFJORD 读 §3.1「Unbiased Linear-time Log-Density Estimation」，式 (7) 是 Hutchinson 恒等式，式 (8) 把它代入 log 密度的时间积分。
 
 ## 7. 练习
 
@@ -882,7 +894,7 @@ $`[0,1)`$ 坐标下密度大于 1（log 密度为正）是正常的，加上的 
 
 </details>
 
-**练习 7（推导）：时间依赖的线性速度场。** $`D`$ 维 CNF 的速度场为 $`v(x,t)=a(t)\,x`$，$`p_0=\mathcal N(0,I)`$。求 $`p_1`$ 以及 $`\log p_1(x_1)-\log p_0(x_0)`$，并用两种方法核对。
+**练习 7（推导）：时间依赖的线性速度场。** $`D`$ 维 CNF 的速度场为 $`v(x,t)=a(t)\,x`$，$`p_0=\mathcal N(0,I)`$。记轨迹的两个端点为 $`z`$（$`t=0`$）和 $`x`$（$`t=1`$）。求 $`p_1`$ 以及 $`\log p_1(x)-\log p_0(z)`$，并用两种方法核对。
 
 <details><summary>提示</summary>
 
@@ -894,9 +906,9 @@ $`[0,1)`$ 坐标下密度大于 1（log 密度为正）是正常的，加上的 
 
 方法一：$`\nabla\cdot v=D\,a(t)`$，所以
 
-$`\log p_1(x_1)-\log p_0(x_0)=-D\int_0^1a(t)\,dt`$。
+$`\log p_1(x)-\log p_0(z)=-D\int_0^1a(t)\,dt`$。
 
-方法二：记 $`\Lambda=\int_0^1a(t)\,dt`$，ODE 的解是 $`x_1=e^{\Lambda}x_0`$，每维缩放 $`e^\Lambda`$，所以 $`p_1=\mathcal N(0,e^{2\Lambda}I)`$。缩放公式给出 log 密度减少 $`D\log e^\Lambda=D\Lambda`$，与方法一一致。
+方法二：记 $`\Lambda=\int_0^1a(t)\,dt`$，分离变量 $`d\log x_{t,i}/dt=a(t)`$ 积分得 $`x=e^{\Lambda}z`$，每维缩放 $`e^\Lambda`$，所以 $`p_1=\mathcal N(0,e^{2\Lambda}I)`$。缩放公式给出 log 密度减少 $`D\log e^\Lambda=D\Lambda`$，与方法一一致。
 
 只有积分 $`\Lambda`$ 起作用：不同的 $`a(t)`$ 只要积分相同，终点分布就相同。同一对端点分布之间有很多条路径，07 章讨论怎样选路径。
 
@@ -912,7 +924,7 @@ $`\log p_1(x_1)-\log p_0(x_0)=-D\int_0^1a(t)\,dt`$。
 
 <details><summary>答案</summary>
 
-$`\tfrac{d}{dt}\log p_t(x_t)=0`$，每个粒子带着出发时的密度值移动：$`p_1(x_1)=p_0(x_0)`$。
+$`\tfrac{d}{dt}\log p_t(x_t)=0`$，每个粒子带着出发时的密度值移动：$`p_1(x)=p_0(z)`$，其中 $`z`$ 是到达 $`x`$ 的那条轨迹的起点。
 
 密度值的集合不变，只是被重新排列位置。$`p_1`$ 的最大密度等于高斯峰值 $`(2\pi)^{-D/2}`$，不可能出现比它更尖的峰。所以体积保持的流不能把概率集中到低维结构附近。这是 NICE 加性耦合层的连续版本，Real NVP 引入缩放正是为了去掉这个限制。
 
@@ -930,20 +942,20 @@ $`\tfrac{d}{dt}\log p_t(x_t)=0`$，每个粒子带着出发时的密度值移动
 | $`p_\theta(x)=\mathbb E_q[p_\theta(x,z)/q(z\mid x)]`$，$`\log`$ 凹 | $`\log p_\theta(x)\ge\mathbb E_q[\log p_\theta(x,z)-\log q]`$；等号当 $`q`$ 为真实后验 |
 | $`\log p_\theta(x)=\mathbb E_q[\log p_\theta(x)]`$，贝叶斯公式 | $`\log p_\theta=\mathcal L+D_{\mathrm{KL}}(q\Vert p_\theta(z\mid x))`$ |
 | $`p_\theta(x,z)=p(z)p_\theta(x\mid z)`$ 代入 ELBO | 重建项减 KL 项；高斯 KL 为 $`\tfrac12(\mu^2+\sigma^2-1-\log\sigma^2)`$ |
-| $`z=\mu_\phi+\sigma_\phi\odot\epsilon`$ | $`\nabla_\phi\mathbb E_{q_\phi}[f]=\mathbb E_\epsilon[\nabla_\phi f]`$ |
+| $`z=\mu_\phi+\sigma_\phi\odot\epsilon`$ | $`\nabla_\phi\mathbb E_{q_\phi}[r(z)]=\mathbb E_\epsilon[\nabla_\phi r(\mu_\phi+\sigma_\phi\odot\epsilon)]`$ |
 | $`\bar w_K=\tfrac1K\sum_kw_k`$，随机子集的均值 | $`\mathcal L_1\le\cdots\le\mathcal L_K\le\log p_\theta(x)`$ |
-| 小立方体概率守恒；$`\det(AB)=\det A\det B`$ | $`\log p_\theta(x)=\log p_Z(z)-\sum_k\log\lvert\det J_k\rvert`$ |
+| 小立方体概率守恒；$`J_f(x)J_g(z)=I`$；$`\det(AB)=\det A\det B`$ | $`\log p_\theta(x)=\log p_Z(f_\theta(x))+\sum_k\log\lvert\det J_{f_k}\rvert`$ |
 | $`h'_a=h_a`$，$`h'_b=h_b\odot e^{s(h_a)}+t(h_a)`$ | Jacobian 下三角；$`\log\lvert\det J\rvert=\sum_js_j`$；逆映射不需要对 $`s,t`$ 求逆 |
 | $`P_\theta(x)=\int_{[0,1)^D}p_\theta(x+u)\,du`$ | $`\log P_\theta(x)\ge\mathbb E_u[\log p_\theta(x+u)]`$；bits/dim 换算加 8 |
-| $`x_{t+h}=x_t+hv`$，$`\det(I+hA)=1+h\,\mathrm{tr}A+O(h^2)`$ | $`\tfrac{d}{dt}\log p_t(x_t)=-\nabla\cdot v`$；积分形式；Hutchinson 估计 |
+| $`x_{t+h}=x_t+hv`$，$`\det(I+hA)=1+h\,\mathrm{tr}A+O(h^2)`$ | $`\tfrac{d}{dt}\log p_t(x_t)=-\nabla\cdot v`$；$`\log p_1(x)=\log p_0(z)-\int_0^1\nabla\cdot v\,dt`$；Hutchinson 估计 |
 
 ## 一段话总结
 
-最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$，困难在于算出 $`\log p_\theta(x)`$。自回归模型用链式法则把联合分布拆成一维条件分布，teacher forcing 一次前向得到精确似然，输入移位加因果掩码保证不偷看标签，代价是 $`D`$ 步采样。VAE 保留潜变量积分，对重要性采样恒等式用 Jensen 得到 ELBO，它与真实对数似然相差 $`D_{\mathrm{KL}}(q\Vert p_\theta(z\mid x))`$，可拆成重建项减 KL 项，靠重参数化训练编码器，IWAE 用多个样本收紧它。归一化流只用可逆变换，log 密度逐层累加 $`-\log\lvert\det J\rvert`$，耦合层让 Jacobian 成为三角阵；离散图像先去量化，得到离散似然的下界。把层数推到无穷得到连续归一化流，log 行列式变成散度的时间积分 $`\tfrac{d}{dt}\log p_t(x_t)=-\nabla\cdot v`$。这个公式和“概率路径由速度场刻画”的图像，是第二部分扩散与 flow matching 的出发点。
+最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$，困难在于算出 $`\log p_\theta(x)`$。自回归模型用链式法则把联合分布拆成一维条件分布，teacher forcing 一次前向得到精确似然，输入移位加因果掩码保证不偷看标签，代价是 $`D`$ 步采样。VAE 保留潜变量积分，对重要性采样恒等式用 Jensen 得到 ELBO，它与真实对数似然相差 $`D_{\mathrm{KL}}(q\Vert p_\theta(z\mid x))`$，可拆成重建项减 KL 项，靠重参数化训练编码器，IWAE 用多个样本收紧它。归一化流只用可逆变换，$`\log p_\theta(x)=\log p_Z(f_\theta(x))+\log\lvert\det J_f(x)\rvert`$，log 行列式逐层累加，耦合层让 Jacobian 成为三角阵；离散图像先去量化，得到离散似然的下界。把层数推到无穷得到连续归一化流，log 行列式变成散度的时间积分 $`\tfrac{d}{dt}\log p_t(x_t)=-\nabla\cdot v`$。这个公式和“概率路径由速度场刻画”的图像，是第二部分扩散与 flow matching 的出发点。
 
 ## 来源
 
-六张图由 `scripts/figures/book02_figures.py` 生成（固定种子，CPU 数秒）；正文代码块的输出是在 PyTorch CPU 上按原样运行的结果。Real NVP、Neural ODE、VAE 的公式方向与条件的核对记录见[来源审计](../generative-source-audit.md)。
+六张图由 `scripts/figures/book02_figures.py` 生成（固定种子，CPU 数秒）；正文代码块的输出是在 PyTorch CPU 上按原样运行的结果。
 
 - Kingma & Welling, *Auto-Encoding Variational Bayes*, ICLR 2014, [arXiv:1312.6114](https://arxiv.org/abs/1312.6114)。
 - Dinh, Krueger & Bengio, *NICE: Non-linear Independent Components Estimation*, ICLR 2015 Workshop, [arXiv:1410.8516](https://arxiv.org/abs/1410.8516)。

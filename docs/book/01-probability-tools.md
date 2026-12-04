@@ -16,7 +16,7 @@
 
 ## 动机：主线图的原材料
 
-全书讲一件事：把简单分布（高斯噪声）沿一条概率路径 $`p_t`$ 运输到数据分布（见[导论](00-introduction.md)的主线图）。这句话里的每个词都要落到一个可以计算的对象上，本章准备这些对象：
+全书讲一件事：把简单分布（高斯噪声）沿一条概率路径运输到数据分布（见[导论](00-introduction.md)的主线图）。这句话里的每个词都要落到一个可以计算的对象上，本章准备这些对象：
 
 - **“分布”与“运输”**：一个样本被函数搬到新位置后，它的密度怎么变？这是变量替换公式（§1）。似然模型（02 章）把它用在一步到位的映射上，概率流 ODE（06 章）把它用在连续时间上。
 - **“数据分布”**：我们只有样本，没有密度。生成模型常常容易采样却难算密度，原因在于边缘化的积分（§2）。
@@ -100,7 +100,7 @@ p_Y(y)=\frac{p_X(x)}{\lvert\det A\rvert},\qquad x=A^{-1}y .
 **第二步：非线性映射。** 设 $`y=g(x)`$，$`g`$ 可逆且可微。在一点 $`x`$ 附近做一阶 Taylor 展开：
 
 ```math
-g(x+\delta)\approx g(x)+J_g(x)\,\delta,\qquad \big[J_g(x)\big]_{ij}=\frac{\partial g_i}{\partial x_j}.
+g(x+\Delta x)\approx g(x)+J_g(x)\,\Delta x,\qquad \big[J_g(x)\big]_{ij}=\frac{\partial g_i}{\partial x_j}.
 ```
 
 $`J_g(x)`$ 叫 Jacobian 矩阵，第 $`i`$ 行第 $`j`$ 列是“第 $`j`$ 个输入变一点，第 $`i`$ 个输出变多少”。展开式说的是：在足够小的邻域里，$`g`$ 就是线性映射 $`J_g(x)`$ 加一个平移（平移不改变体积）。于是第一步的结论对 $`x`$ 处的小方块成立，只是 $`A`$ 换成 $`J_g(x)`$，放大倍数随位置而变（下图右：蓝色是小方块的真实像，橙色虚线是 Jacobian 给出的平行四边形，两者几乎重合）：
@@ -158,7 +158,7 @@ print(J.det().item())                                      # 1.204：上图右�
 
 ### 1.6 这条公式决定了什么
 
-变量替换给出了第一种“把简单分布运输到数据分布”的做法：取 $`X`$ 为高斯，学一个可逆网络 $`g`$，用上式精确计算数据的对数似然并最大化。代价写在公式里：$`g`$ 必须可逆，$`\det J_g`$ 必须便宜。这两条限制了网络结构，是归一化流的核心设计约束（02 章）。连续时间版本把 $`g`$ 换成一个 ODE 的流，$`\log\lvert\det J\rvert`$ 换成速度场散度沿轨迹的积分（02 章、06 章），可逆性由 ODE 自动保证。概率流 ODE 与 flow matching 走的是这条路的延伸：仍然沿可逆的流运输，但训练时不计算行列式。
+变量替换给出了第一种“把简单分布运输到数据分布”的做法：取 $`X`$ 为高斯，学一个可逆网络 $`g`$，用上式精确计算数据的对数似然并最大化。02 章沿用这里的方向，只是换了字母：噪声记作 $`z`$，数据记作 $`x`$，生成映射 $`g:z\mapsto x`$，它的逆记作 $`f=g^{-1}:x\mapsto z`$。逆映射的 Jacobian 是原 Jacobian 的逆矩阵，$`\det J_f(x)=1/\det J_g(z)`$，所以上式也写成 $`\log p(x)=\log p_Z(f(x))+\log\lvert\det J_f(x)\rvert`$。代价写在公式里：$`g`$ 必须可逆，$`\det J_g`$ 必须便宜。这两条限制了网络结构，是归一化流的核心设计约束（02 章）。连续时间版本把 $`g`$ 换成一个 ODE 的流，$`\log\lvert\det J\rvert`$ 换成速度场散度沿轨迹的积分（02 章、06 章），可逆性由 ODE 自动保证。概率流 ODE 与 flow matching 走的是这条路的延伸：仍然沿可逆的流运输，但训练时不计算行列式。
 
 **推导起点：** 一维 $`P(g(X)\le y)=P(X\le g^{-1}(y))`$，对 $`y`$ 求导；$`D`$ 维“小方块里的概率映射前后相等”，体积放大 $`\lvert\det J\rvert`$ 倍。
 
@@ -194,7 +194,7 @@ p_\theta(x)=\mathbb E_{z\sim p(z)}\big[p_\theta(x\mid z)\big]\approx\frac1M\sum_
 
 对一个具体的 $`x`$，被积函数 $`p(z)\,p_\theta(x\mid z)`$ 只在“能生成 $`x`$ 的那些 $`z`$”附近不为零（下图左的灰色区域）。从先验随便采的 $`z_m`$ 落进这个区域的概率，就是这个区域占先验的体积比例。
 
-用一个能算出真值的模型看这个比例有多小。取 $`z\sim\mathcal N(0,I_d)`$，$`x\mid z\sim\mathcal N(z,s^2I_d)`$，$`s=0.5`$。由 §4.1，边缘分布是 $`p(x)=\mathcal N(0,(1+s^2)I_d)`$，可以直接对照。给定 $`x`$ 后，被积函数的每一维正比于 $`\exp\!\big(-\tfrac12z^2-\tfrac{1}{2s^2}(x-z)^2\big)`$，指数里 $`z^2`$ 的系数是 $`-\tfrac12(1+1/s^2)`$，所以它是一个方差为 $`1/(1+1/s^2)=s^2/(1+s^2)`$ 的高斯形状，宽度（标准差）约为 $`s/\sqrt{1+s^2}\approx0.45`$；先验每一维的宽度是 1。每一维命中的比例约 0.45，$`d`$ 维相乘：
+用一个能算出真值的模型看这个比例有多小。取 $`z\sim\mathcal N(0,I_d)`$，$`x\mid z\sim\mathcal N(z,s^2I_d)`$，$`s=0.5`$。由 §4.2（独立高斯之和是高斯，方差相加），边缘分布是 $`p(x)=\mathcal N(0,(1+s^2)I_d)`$，可以直接对照。给定 $`x`$ 后，被积函数的每一维正比于 $`\exp\!\big(-\tfrac12z^2-\tfrac{1}{2s^2}(x-z)^2\big)`$，指数里 $`z^2`$ 的系数是 $`-\tfrac12(1+1/s^2)`$，所以它是一个方差为 $`1/(1+1/s^2)=s^2/(1+s^2)`$ 的高斯形状，宽度（标准差）约为 $`s/\sqrt{1+s^2}\approx0.45`$；先验每一维的宽度是 1。每一维命中的比例约 0.45，$`d`$ 维相乘：
 
 ```math
 \text{命中比例}\approx 0.45^{\,d}:\qquad d=1:\ 0.45,\qquad d=8:\ 1.6\times10^{-3},\qquad d=64:\ 4\times10^{-23}.
@@ -297,7 +297,7 @@ print(corr.mean(1).std().item(), 1 / math.sqrt(M_eff))            # 0.9506  0.95
 
 ### 3.3 在生成模型里的三处落点
 
-- **训练目标。** 扩散与 flow 的损失是对数据、噪声、时间三重期望，每个小批量是一次蒙特卡洛估计。梯度噪声按 $`1/\sqrt B`$ 缩小；不同时间 $`t`$ 的 $`\sigma`$ 差别很大，这是损失加权与时间采样分布要处理的问题（[08 章](08-parameterization-weighting.md)）。
+- **训练目标。** 扩散与 flow 的损失是对数据、噪声、时间三重期望，每个小批量是一次蒙特卡洛估计。梯度噪声按 $`1/\sqrt B`$ 缩小（$`B`$ 是批大小）；不同时间 $`t`$ 上单样本损失的标准差差别很大，这是损失加权与时间采样分布要处理的问题（[08 章](08-parameterization-weighting.md)）。
 - **视频数据。** 同一段视频的 16 帧若 $`\bar\rho\approx0.9`$，$`M_{\mathrm{eff}}\approx1.1`$。按帧数报告的样本量会高估统计信息一个数量级。
 - **评价。** 指标的误差条按独立样本数计算。同一个提示词的多次采样、同一视频的多帧、同一个训练种子下的多次评估，都共享随机性，独立样本数要按共享的那一层来数（[14 章](14-evaluation.md)）。
 
@@ -305,7 +305,9 @@ print(corr.mean(1).std().item(), 1 / math.sqrt(M_eff))            # 0.9506  0.95
 
 ## 4. 高斯噪声：概率路径的原材料
 
-**问题：** 扩散与 flow 的概率路径都由 $`Y=aX+bE`$ 构造（$`X`$ 是数据，$`E`$ 是标准高斯噪声，$`a,b`$ 随时间变化）。$`Y`$ 服从什么分布？
+**问题：** 扩散与 flow 的概率路径都由 $`Y=aX+bE`$ 构造（$`X`$ 是数据，$`E`$ 是标准高斯噪声）。$`Y`$ 服从什么分布？
+
+**记号。** 后面各章把高斯路径写成 $`x_u=\alpha_u x_0+\sigma_u\epsilon`$，数据系数 $`\alpha_u`$ 与噪声系数 $`\sigma_u`$ 随时间 $`u`$ 变化。本章只看一个固定时刻，把这一时刻的两个系数记作 $`a=\alpha_u`$、$`b=\sigma_u`$，数据记作 $`X`$，噪声记作 $`E`$，带噪结果记作 $`Y`$。§4.1–§4.3 的结论对任意一对 $`(a,b)`$ 成立，§4.4 再让它们随时间变化。
 
 ### 4.1 均值与方差：先算标量，再推广
 
@@ -374,7 +376,7 @@ Y=a\mu+r\,Z',\quad Z'\sim\mathcal N(0,1)\qquad\Longrightarrow\qquad Y\sim\mathca
 
 ![左：二维标准高斯点云与一个投影方向，密度只依赖半径。中：X 为高斯时 Y=0.8X+0.6E 的直方图与 N(0,1) 曲线重合。右：X 取 ±1 时 Y 的直方图是双峰，方差同样是 1，但形状不是高斯](../assets/book01-gaussian-combination.png)
 
-**向量情形：高斯向量的线性映射仍是高斯。** 高斯向量 $`\mathcal N(\mu,\Sigma)`$ 可以定义为标准高斯的仿射像：$`X=\mu+LZ`$，$`LL^\top=\Sigma`$。要证的命题是：对任意行满秩的 $`D\times n`$ 矩阵 $`B`$（$`n\ge D`$）和向量 $`c`$，
+**向量情形：高斯向量的线性映射仍是高斯。** 高斯向量 $`\mathcal N(\mu,\Sigma)`$ 可以定义为标准高斯的仿射像：$`X=\mu+LZ`$，$`LL^\top=\Sigma`$。$`\Sigma`$ 正定时 $`L`$ 可逆，$`X`$ 是标准高斯的可逆仿射像，§1.4 的变量替换给出熟悉的密度 $`(2\pi)^{-D/2}\lvert\det\Sigma\rvert^{-1/2}\exp(-\tfrac12(x-\mu)^\top\Sigma^{-1}(x-\mu))`$（下面第三步就是这个计算）。要证的命题更一般，允许噪声源的个数 $`n`$ 多于输出维数 $`D`$：对任意行满秩的 $`D\times n`$ 矩阵 $`B`$（$`n\ge D`$）和向量 $`c`$，
 
 ```math
 Y=c+BZ,\quad Z\sim\mathcal N(0,I_n)\qquad\Longrightarrow\qquad Y\sim\mathcal N\big(c,\ BB^\top\big).
@@ -382,9 +384,9 @@ Y=c+BZ,\quad Z\sim\mathcal N(0,I_n)\qquad\Longrightarrow\qquad Y\sim\mathcal N\b
 
 证明把标量情形的“单位方向 $`u`$”换成“$`D`$ 个正交的单位方向”：
 
-- 记 $`S=BB^\top`$（对称正定），$`M=S^{1/2}`$ 是它的对称平方根，$`U=M^{-1}B`$。$`U`$ 的行两两正交且为单位长度：$`UU^\top=M^{-1}BB^\top M^{-1}=M^{-1}SM^{-1}=I_D`$。
-- 把 $`U`$ 的 $`D`$ 行补全成 $`n\times n`$ 正交矩阵 $`Q`$。由性质 1，$`QZ\sim\mathcal N(0,I_n)`$；由性质 2，它的前 $`D`$ 个坐标 $`Z'=UZ\sim\mathcal N(0,I_D)`$。
-- 于是 $`BZ=MUZ=MZ'`$，$`Y=c+MZ'`$ 是 $`D`$ 维标准高斯的可逆仿射像。用 §1.4 的变量替换（$`z'=M^{-1}(y-c)`$，$`\lvert\det M\rvert=\lvert\det S\rvert^{1/2}`$，$`\Vert M^{-1}(y-c)\Vert^2=(y-c)^\top S^{-1}(y-c)`$）：
+- 记 $`S=BB^\top`$。它对称，并且正定：对任意 $`w\ne0`$，$`w^\top Sw=\Vert B^\top w\Vert^2>0`$，因为 $`B`$ 行满秩意味着 $`B^\top w\ne0`$。对称正定矩阵可以正交对角化，$`S=V\,\mathrm{diag}(d_i)\,V^\top`$，$`d_i>0`$；取 $`M=V\,\mathrm{diag}(\sqrt{d_i})\,V^\top`$，它对称、可逆，且 $`M^2=S`$。令 $`U=M^{-1}B`$。$`U`$ 的行两两正交且为单位长度：$`UU^\top=M^{-1}BB^\top M^{-1}=M^{-1}M^2M^{-1}=I_D`$（用了 $`M^{-1}`$ 对称）。
+- 把 $`U`$ 的 $`D`$ 行补全成 $`n\times n`$ 正交矩阵 $`Q`$（对 $`U`$ 的行张成的子空间的正交补做 Gram–Schmidt 正交化，得到其余 $`n-D`$ 行）。由性质 1，$`QZ\sim\mathcal N(0,I_n)`$；由性质 2，它的前 $`D`$ 个坐标 $`Z'=UZ\sim\mathcal N(0,I_D)`$。
+- 于是 $`BZ=MUZ=MZ'`$，$`Y=c+MZ'`$ 是 $`D`$ 维标准高斯的可逆仿射像。用 §1.4 的变量替换，其中 $`z'=M^{-1}(y-c)`$；$`\det S=(\det M)^2`$ 给出 $`\lvert\det M\rvert=\lvert\det S\rvert^{1/2}`$；$`M^{-1}`$ 对称且 $`M^{-1}M^{-1}=S^{-1}`$ 给出 $`\Vert M^{-1}(y-c)\Vert^2=(y-c)^\top M^{-1}M^{-1}(y-c)=(y-c)^\top S^{-1}(y-c)`$：
 
 ```math
 p_Y(y)=\frac{p_{Z'}\big(M^{-1}(y-c)\big)}{\lvert\det M\rvert}
@@ -393,13 +395,13 @@ p_Y(y)=\frac{p_{Z'}\big(M^{-1}(y-c)\big)}{\lvert\det M\rvert}
 
 这正是 $`\mathcal N(c,S)`$ 的密度。
 
-回到 $`Y=aX+bE`$：$`X=\mu+LZ_1`$，$`E=Z_2`$，所以 $`Y=a\mu+[\,aL\ \ bI\,]\,(Z_1;Z_2)`$，对应 $`B=[\,aL\ \ bI\,]`$（$`b\ne0`$ 时行满秩），$`BB^\top=a^2LL^\top+b^2I=a^2\Sigma+b^2I`$，与 §4.1 一致。结论：
+回到 $`Y=aX+bE`$：$`X=\mu+LZ_1`$，$`E=Z_2`$，所以 $`Y=a\mu+[\,aL\ \ bI\,]\,(Z_1;Z_2)`$，对应 $`B=[\,aL\ \ bI\,]`$（$`b\ne0`$ 时右边的 $`bI`$ 块已经让 $`B`$ 行满秩），$`BB^\top=a^2LL^\top+b^2I=a^2\Sigma+b^2I`$，与 §4.1 一致。结论：
 
 ```math
 X\sim\mathcal N(\mu,\Sigma),\ E\sim\mathcal N(0,I)\ \text{独立}\qquad\Longrightarrow\qquad aX+bE\sim\mathcal N\big(a\mu,\ a^2\Sigma+b^2I\big).
 ```
 
-特别地，**两个独立的零均值高斯相加，结果是高斯，方差相加。**
+特别地，**两个独立的零均值高斯相加，结果是高斯，方差相加**：$`c_1Z_1+c_2Z_2`$ 对应 $`B=[\,c_1I\ \ c_2I\,]`$，$`BB^\top=(c_1^2+c_2^2)I`$。§4.4 用的就是这个形式。
 
 **分工（上图中、右）：** 均值与协方差公式对任何分布的 $`X`$ 成立；“$`Y`$ 是高斯”需要 $`X`$ 本身是高斯。$`X=\pm1`$ 时 $`Y`$ 的方差同样是 1，但它是双峰的。
 
@@ -436,7 +438,7 @@ p_Y(y)=\frac1N\sum_{i=1}^N\mathcal N(y;\,a x_i,\,b^2I).
 
 ![数据取 ±1 时，四个噪声水平下的分布。虚线是两个条件高斯团，实线是它们的和，即边缘分布，点线是 N(0,1)。alpha_bar 从 0.99 降到 0.05，双峰逐渐融成标准高斯](../assets/book01-conditional-vs-marginal.png)
 
-从左到右连起来看，就是主线图里的概率路径 $`p_t`$：一端是数据分布，一端是高斯噪声，中间每一时刻都是“数据点上放高斯团”的混合分布。
+从左到右连起来看，就是主线图里的概率路径：一端是数据分布，一端是高斯噪声，中间每一时刻都是“数据点上放高斯团”的混合分布。
 
 这张图在后面反复出现，每次问一个不同的问题：
 
@@ -490,7 +492,7 @@ x_t=\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\qquad \epsilon\sim
 \qquad\text{即}\qquad q(x_t\mid x_0)=\mathcal N\big(\sqrt{\bar\alpha_t}\,x_0,\ (1-\bar\alpha_t)I\big).
 ```
 
-**直觉：** 每一步把已有的一切（数据和旧噪声）乘 $`\sqrt{\alpha_t}`$，再补进方差为 $`1-\alpha_t`$ 的新噪声。数据系数是所有缩小因子的乘积；噪声不管分多少次加，合起来还是一个高斯，方差恰好补足到 $`1-\bar\alpha_t`$。这就是 §4.1–4.3 取 $`a=\sqrt{\bar\alpha_t}`$、$`b=\sqrt{1-\bar\alpha_t}`$ 的情形，§4.3 的图就是它在四个时刻的边缘分布。
+**直觉：** 每一步把已有的一切（数据和旧噪声）乘 $`\sqrt{\alpha_t}`$，再补进方差为 $`1-\alpha_t`$ 的新噪声。数据系数是所有缩小因子的乘积；噪声不管分多少次加，合起来还是一个高斯，方差恰好补足到 $`1-\bar\alpha_t`$。这就是 §4.1–4.3 取 $`a=\sqrt{\bar\alpha_t}`$、$`b=\sqrt{1-\bar\alpha_t}`$ 的情形（离散 DDPM 记号里 $`\alpha_t`$ 专指 $`1-\beta_t`$，数据系数是 $`\sqrt{\bar\alpha_t}`$），§4.3 的图就是它在四个时刻的边缘分布。
 
 下图用 $`x_0=\pm1`$ 的数据核对：逐步模拟 $`t`$ 次得到的直方图，与闭式一步得到的直方图、解析的混合密度三者重合。
 
@@ -519,8 +521,8 @@ print((x * x0).mean().item(), (x_t * x0).mean().item())     # 0.626  0.628   与
 
 换一种选择会怎样：
 
-- 只加噪声、不缩小数据，$`x_t=x_0+\sigma_t\epsilon`$，方差随 $`t`$ 增大，叫方差爆炸（variance exploding，VE）。它是 NCSN 的路径（[04 章](04-score-langevin.md)），与 VP 只差一个随时间变化的缩放（[06 章](06-sde-probability-flow.md)）；网络输入的尺度跨几个数量级，要靠输入缩放来补偿（[08 章](08-parameterization-weighting.md)）。
-- 系数取线性，$`x_t=t\,x+(1-t)\,\epsilon`$（flow matching 的时间方向：$`t=0`$ 是噪声，$`t=1`$ 是数据），对应 $`a=t`$、$`b=1-t`$。单位方差数据的方差是 $`t^2+(1-t)^2`$，在中点降到 $`1/2`$，不是严格的方差保持，但始终有界；换来的是每条条件轨迹是直线（[07 章](07-flow-matching.md)）。
+- 只加噪声、不缩小数据，$`x=x_0+\bar\sigma\,\epsilon`$，即 $`a=1`$、$`b=\bar\sigma`$，方差随噪声级 $`\bar\sigma`$ 增大，叫方差爆炸（variance exploding，VE）。它是 NCSN 的路径（[04 章](04-score-langevin.md)），与 VP 只差一个随时间变化的缩放（[06 章](06-sde-probability-flow.md)）；网络输入的尺度跨几个数量级，要靠输入缩放来补偿（[08 章](08-parameterization-weighting.md)）。
+- 系数取线性，$`x_t=t\,x+(1-t)\,\epsilon`$（flow matching 的时间方向：$`t=0`$ 是噪声，$`t=1`$ 是数据），对应 $`a=t`$、$`b=1-t`$（换到扩散时间 $`u=1-t`$ 上就是 $`\alpha_u=1-u`$、$`\sigma_u=u`$）。单位方差数据的方差是 $`t^2+(1-t)^2`$，在中点降到 $`1/2`$，不是严格的方差保持，但始终有界；换来的是每条条件轨迹是直线（[07 章](07-flow-matching.md)）。
 
 三者都是 $`Y=aX+bE`$，只是 $`(a,b)`$ 随时间走的曲线不同。本章的所有结论对三者同样成立。
 
@@ -562,7 +564,7 @@ Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[a
 **读本章时怎么读这篇论文：**
 
 1. 先读 §2 *Background* 中从式 (2) 到式 (4) 的部分。式 (2) 用分布写法给出单步正向核，对应本章 §4.4 的第一个公式；式 (3) 之后的一段引入记号 $`\alpha_t:=1-\beta_t`$、$`\bar\alpha_t:=\prod_{s=1}^t\alpha_s`$ 并给出式 (4)。论文没有写出式 (4) 的推导，本章 §4.4 的两步合并与归纳就是它的推导。读完后自己从式 (2) 推到式 (4)。
-2. 再读 §3.3 开头关于数据缩放的一句（像素线性缩放到 $`[-1,1]`$）和 §4 *Experiments* 第一段（$`T=1000`$，$`\beta_1=10^{-4}`$ 到 $`\beta_T=0.02`$ 线性增长），对应本章 §4.5 的表。
+2. 再读 §3.3 *Data scaling, reverse process decoder, and L_0* 开头关于数据缩放的一句（像素线性缩放到 $`[-1,1]`$）和 §4 *Experiments* 开头、§4.1 之前的一段（$`T=1000`$，$`\beta_1=10^{-4}`$ 到 $`\beta_T=0.02`$ 线性增长），对应本章 §4.5 的表。
 3. 先跳过：式 (1)、(3)、(5)–(7)（逆过程、变分界与后验）和 §3.1–§3.2、§3.4（参数化与损失），留到 [05 章](05-ddpm.md)精读。
 
 **符号对照：** 论文与本书的 $`x_0`$、$`\beta_t`$、$`\alpha_t`$、$`\bar\alpha_t`$、$`\epsilon`$、$`T`$ 含义相同，时间方向相同（$`t=0`$ 是数据）。区别只在写法：
@@ -578,8 +580,8 @@ Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[a
 Theis, van den Oord & Bethge, *A Note on the Evaluation of Generative Models*, ICLR 2016，[arXiv:1511.01844](https://arxiv.org/abs/1511.01844)。
 
 - **面对的问题：** 2015 年前后，生成模型用对数似然、Parzen 窗估计、样本观感三类指标评价，论文之间互相比较，但没人说清这些指标是否一致。
-- **关键想法：** 三类指标在高维下基本互相独立。似然很高的模型可以产生很差的样本，样本很好的模型可以似然很低（§3.2）；Parzen 窗估计在高维下既不接近真实似然，也不能可靠排序（§3.5）。评价要对应模型的用途。
-- **关键公式：** §3.1 式 (3)–(5)：给整数像素加均匀噪声后训练连续密度，得到的是离散模型对数似然的下界。它说明连续密度的数值要连同数据处理方式一起解读，与本章 §1.5 的单位问题是同一类问题；推导在 [02 章](02-likelihood-models.md)。
+- **关键想法：** 三类指标在高维下基本互相独立。似然很高的模型可以产生很差的样本，样本很好的模型可以似然很低（§3.2 *Samples and log-likelihood*）；Parzen 窗估计在高维下既不接近真实似然，也不能可靠排序（§3.5 *Evaluation based on Parzen window estimates*）。评价要对应模型的用途。
+- **关键公式：** §3.1 式 (3)–(6)：式 (3) 写出加均匀噪声后的数据 $`y=x+u`$ 上的平均连续对数似然，式 (4)–(5) 用 Jensen 不等式证明它不超过离散模型 $`Q`$ 的对数似然，式 (6) 定义 $`Q(x)`$ 为连续密度在单位格子上的积分。它说明连续密度的数值要连同数据处理方式一起解读，与本章 §1.5 的单位问题是同一类问题；推导在 [02 章](02-likelihood-models.md)。
 - **留下的问题 → 谁接着解决：** 如果似然和观感都不可靠，用什么评价？后来的 FID、precision/recall 等基于特征的指标及其各自的缺陷见 [14 章](14-evaluation.md)。
 
 ## 6. 练习
@@ -719,7 +721,7 @@ $`Y=(a+b)E`$，方差是 $`(a+b)^2=a^2+2ab+b^2`$。失效的是交叉项：$`\ma
 | 起点 | 推到 |
 | --- | --- |
 | $`P(g(X)\le y)=P(X\le g^{-1}(y))`$ | 一维 $`p_Y(y)=p_X(x)/\lvert g'(x)\rvert`$；缩放时 $`p_X(y/a)/\lvert a\rvert`$ |
-| 小方块里的概率映射前后相等；$`g(x+\delta)\approx g(x)+J_g\delta`$ | $`\log p_Y(y)=\log p_X(x)-\log\lvert\det J_g(x)\rvert`$；$`[0,255]\to[0,1]`$ 差约 8 bits/dim |
+| 小方块里的概率映射前后相等；$`g(x+\Delta x)\approx g(x)+J_g\,\Delta x`$ | $`\log p_Y(y)=\log p_X(x)-\log\lvert\det J_g(x)\rvert`$；$`[0,255]\to[0,1]`$ 差约 8 bits/dim |
 | $`p(x)=\int p(z)p(x\mid z)\,dz`$ | 采样两行、密度要积分；先验样本的命中比例随维数指数下降；三条出路 |
 | $`\mathrm{Var}(\sum_mY_m)=\sum_i\sum_j\mathrm{Cov}(Y_i,Y_j)`$ | 独立时误差 $`\sigma/\sqrt M`$；相关时 $`M_{\mathrm{eff}}=M/(1+(M-1)\bar\rho)`$，极限 $`1/\bar\rho`$ |
 | $`Y=aX+bE`$，独立，展开 $`\mathbb E[(a(X-\mu)+bE)^2]`$ | $`\mathrm{Var}(Y)=a^2\sigma^2+b^2`$，向量版 $`a^2\Sigma+b^2I`$ |
@@ -738,6 +740,6 @@ $`Y=(a+b)E`$，方差是 $`(a+b)^2=a^2+2ab+b^2`$。失效的是交叉项：$`\ma
 - Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)。§2 式 (2)、(4)：正向过程与一步闭式；§3.3：数据缩放到 $`[-1,1]`$；§4：$`T=1000`$ 与线性 $`\beta`$ 日程。
 - Theis, van den Oord & Bethge, *A Note on the Evaluation of Generative Models*, ICLR 2016，[arXiv:1511.01844](https://arxiv.org/abs/1511.01844)。§3.1：去量化与离散似然下界；§3.2、§3.5：似然、样本观感与 Parzen 窗估计互不一致。
 - Sohl-Dickstein et al., *Deep Unsupervised Learning using Nonequilibrium Thermodynamics*, ICML 2015，[arXiv:1503.03585](https://arxiv.org/abs/1503.03585)：扩散概率模型的正向加噪过程（背景，05 章展开）。
-- 延伸阅读：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)把本章的 $`(a,b)`$ 写成连续时间的 $`(\alpha(u),\sigma(u))`$，给出一般高斯路径的 score 与速度场。
+- 延伸阅读：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)让本章的 $`(a,b)`$ 随连续时间变化，写成 $`(\alpha_u,\sigma_u)`$，给出一般高斯路径的 score 与速度场。
 
 下一章：[似然模型：自回归、VAE、归一化流](02-likelihood-models.md)。
