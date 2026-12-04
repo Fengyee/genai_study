@@ -75,21 +75,22 @@ def fig_score_field(path):
     ax[0].text(-3, -5.6, "权重 0.2", ha="center", color=DATA, fontsize=11, bbox=box)
     ax[0].text(3, 0.4, "权重 0.8", ha="center", color=DATA, fontsize=11, bbox=box)
 
-    u = np.linspace(-7, 7, 600)                    # position along the diagonal (u, u)
-    line = np.stack([u, u], -1)
+    y = np.linspace(-7, 7, 600)                    # position along the diagonal (y, y)
+    line = np.stack([y, y], -1)
     logp, s = gmm_logp_and_score(line)
     s_diag = s.sum(-1) / np.sqrt(2)                # component along the diagonal
     a2 = ax[1]
-    a2.plot(u, s_diag, color=NOISE, lw=2.2, label="沿对角线的 score 分量")
-    a2.plot(u, s_diag, color=DARK, lw=1, ls="--", label="把密度乘以 1000 后的 score（重合）")
+    a2.plot(y, s_diag, color=NOISE, lw=2.2, label="沿对角线的 score 分量")
+    a2.plot(y, s_diag, color=DARK, lw=1, ls="--", label="把密度乘以 1000 后的 score（重合）")
     a2.axhline(0, color=GREY, lw=0.8)
-    a2.set(title="对角线截面：score 在峰和鞍点过零", xlabel="对角线坐标 $u$，点为 $(u,u)$",
+    a2.set(title="对角线截面：score 在峰和鞍点过零", xlabel="对角线坐标 $y$，点为 $(y,y)$",
            ylabel="score 分量")
     b = a2.twinx()
-    b.fill_between(u, np.exp(logp), color=DATA, alpha=0.2)
+    b.fill_between(y, np.exp(logp), color=DATA, alpha=0.2)
     b.set_ylabel("密度 $p$", color=DATA)
     b.tick_params(axis="y", colors=DATA)
-    zeros = u[np.where(np.diff(np.sign(s_diag)) != 0)[0]]
+    i = np.where(np.diff(np.sign(s_diag)) != 0)[0]             # sign changes, refined by linear interpolation
+    zeros = y[i] - s_diag[i] * (y[i + 1] - y[i]) / (s_diag[i + 1] - s_diag[i])
     for z in zeros:
         a2.plot(z, 0, "o", color=DARK, ms=5)
     a2.legend(loc="upper right", fontsize=10)
@@ -135,7 +136,7 @@ def fig_objectives(path):
     centers = 0.5 * (bins[1:] + bins[:-1])
     means = [target[idx == i + 1].mean() for i in range(len(centers))]
     ax[1].plot(centers, means, "o", color=DATA, ms=4, label="目标在每个小区间内的平均")
-    ax[1].set(title="带噪目标的条件平均就是边缘 score", xlabel="带噪样本 $x_t$",
+    ax[1].set(title="带噪目标的条件平均就是边缘 score", xlabel="带噪样本 $x_u$",
               ylabel="回归目标", xlim=(-2.3, 2.3), ylim=(-7, 7))
     ax[1].legend(fontsize=10, loc="upper right")
     fig.savefig(path, dpi=160)
@@ -154,12 +155,12 @@ def fig_tweedie(path):
         x0 = rng.choice([-1.0, 1.0], size=n)
         xt = x0 + sigma * rng.standard_normal(n)
         a.scatter(xt, x0 + 0.04 * rng.standard_normal(n), s=3, color=GREY, alpha=0.35,
-                  label="样本对 $(x_t,x_0)$")
+                  label="样本对 $(x_u,x_0)$")
         u = np.linspace(-4.5, 4.5, 400)
         a.plot(u, np.tanh(u / sigma ** 2), color=NOISE, lw=2.4,
-               label="后验均值 $\\mathbb{E}[x_0\\mid x_t]$")
-        a.plot(u, u, color=DATA, lw=1, ls="--", label="不去噪：$x_0=x_t$")
-        a.set(title=f"$\\sigma={sigma}$", xlabel="带噪样本 $x_t$", xlim=(-4.5, 4.5), ylim=(-1.6, 1.6))
+               label="后验均值 $\\mathbb{E}[x_0\\mid x_u]$")
+        a.plot(u, u, color=DATA, lw=1, ls="--", label="不去噪：$x_0=x_u$")
+        a.set(title=f"$\\sigma={sigma}$", xlabel="带噪样本 $x_u$", xlim=(-4.5, 4.5), ylim=(-1.6, 1.6))
     ax[0].set_ylabel("干净数据 $x_0\\in\\{-1,+1\\}$")
     ax[0].legend(fontsize=9, loc="lower right")
     fig.suptitle("最优去噪器是后验均值：噪声小时贴近数据点，噪声大时在两个数据点之间取平均", fontsize=13)
@@ -168,12 +169,12 @@ def fig_tweedie(path):
 
 
 # ---------------------------------------------------------------- figure 4
-def langevin(x, score_fn, eta, steps, rng, noise=True, record=False):
+def langevin(x, score_fn, delta, steps, rng, noise=True, record=False):
     path = [x.copy()]
     for _ in range(steps):
-        x = x + eta * score_fn(x)
+        x = x + delta * score_fn(x)
         if noise:
-            x = x + np.sqrt(2 * eta) * rng.standard_normal(x.shape)
+            x = x + np.sqrt(2 * delta) * rng.standard_normal(x.shape)
         if record:
             path.append(x.copy())
     return (x, np.stack(path)) if record else x
@@ -289,11 +290,11 @@ def fig_low_density(path):
 
 
 # ---------------------------------------------------------------- figure 6
-def annealed_langevin(x, score_fn, sigmas, eps, steps, rng):
+def annealed_langevin(x, score_fn, sigmas, delta_last, steps, rng):
     for sigma in sigmas:
-        eta = eps * sigma ** 2 / sigmas[-1] ** 2
+        delta = delta_last * sigma ** 2 / sigmas[-1] ** 2   # delta_i = delta_L sigma_i^2 / sigma_L^2
         for _ in range(steps):
-            x = x + eta * score_fn(x, sigma) + np.sqrt(2 * eta) * rng.standard_normal(x.shape)
+            x = x + delta * score_fn(x, sigma) + np.sqrt(2 * delta) * rng.standard_normal(x.shape)
     return x
 
 

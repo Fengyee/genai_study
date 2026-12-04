@@ -11,8 +11,8 @@
 | score 与归一化常数无关：$`\nabla_x\log\big(q(x)/Z\big)=\nabla_x\log q(x)`$ | 10 章引导（条件 score 的贝叶斯分解）、21 章 score distillation |
 | score matching：$`\tfrac12\mathbb E\Vert s_\theta-\nabla\log p\Vert^2=\mathbb E\big[\mathrm{tr}(\nabla s_\theta)+\tfrac12\Vert s_\theta\Vert^2\big]+\text{常数}`$（分部积分） | 理解为什么后来都改用去噪目标 |
 | 去噪 score matching 与显式 score matching 只差常数；最优解是条件 score 的后验平均 | 05 章噪声回归损失、07 章条件 flow matching 用的是同一个条件期望论证 |
-| Tweedie 公式：$`\mathbb E[x_0\mid x_t]=\big(x_t+b^2\nabla\log p_t(x_t)\big)/a`$，最优去噪器 = 后验均值 | 05 章 $`\epsilon`$ 预测与 score 的换算、08 章参数化、09 章采样器、15 章一致性模型 |
-| Langevin 动力学 $`x\leftarrow x+\eta\,s(x)+\sqrt{2\eta}\,z`$ 以 $`p`$ 为平稳分布；单一噪声水平失败的两个原因与多噪声尺度（NCSN） | 06 章把噪声水平连续化，09 章的随机采样器 |
+| Tweedie 公式：$`\mathbb E[x_0\mid x_u]=\big(x_u+b^2\nabla\log p_u(x_u)\big)/a`$，最优去噪器 = 后验均值 | 05 章 $`\epsilon`$ 预测与 score 的换算、08 章参数化、09 章采样器、15 章一致性模型 |
+| Langevin 动力学 $`x\leftarrow x+\delta\,s(x)+\sqrt{2\delta}\,z`$ 以 $`p`$ 为平稳分布；单一噪声水平失败的两个原因与多噪声尺度（NCSN） | 06 章把噪声水平连续化，09 章的随机采样器 |
 
 每节末尾标出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
@@ -58,7 +58,7 @@ s(x)=\nabla_x\log p(x)=\frac{\nabla_x p(x)}{p(x)} .
 
 ![左：两团高斯混合的密度与 score 箭头，箭头从四周指向两个峰，在两峰之间的分界线两侧方向相反。右：沿对角线的截面，score 分量在两个峰顶和中间鞍点三处过零；把密度乘以 1000 后 score 曲线完全重合](../assets/book04-score-field.png)
 
-左图读法：箭头都指向附近的峰；离峰越远箭头越长（高斯的 score 随距离线性增长）；两峰之间有一条分界线，两侧箭头指向不同的峰。右图是沿对角线的截面：score 在两个峰顶为零（密度极大），在中间 $`u\approx-0.13`$ 处也为零（鞍点，密度沿对角线极小）。
+左图读法：箭头都指向附近的峰；离峰越远箭头越长（高斯的 score 随距离线性增长）；两峰之间有一条分界线，两侧箭头指向不同的峰。右图是沿对角线的截面：横轴 $`y`$ 表示对角线上的点 $`(y,y)`$。score 在两个峰顶为零（密度极大），在中间 $`y\approx-0.12`$ 处也为零（鞍点，密度沿对角线极小）。
 
 ### 1.2 推导：score 不含归一化常数
 
@@ -111,7 +111,7 @@ print(score(log_q, x))                          # [[1.8, 1.8], [0., -1.]]
 print(score(lambda x: log_q(x) + 6.9, x))       # 密度乘以 e^{6.9}≈1000：输出相同
 ```
 
-`log_q` 对应 $`\log q`$，`score` 对应 $`s`$。原点到两个均值等距，$`r=(0.2,0.8)`$，所以 score 是 $`0.2\cdot(-3,-3)\cdot(-1)+0.8\cdot(3,3)=(1.8,1.8)`$；点 $`(3,4)`$ 紧挨右上峰，score 就是单个高斯的 $`-(x-\mu)=(0,-1)`$。
+`log_q` 对应 $`\log q`$，`score` 对应 $`s`$。原点到两个均值等距，后验权重就是先验权重 $`r=(0.2,0.8)`$；成分 $`k`$ 在原点的 score 是 $`-(0-\mu_k)=\mu_k`$，所以混合的 score 是 $`0.2\cdot(-3,-3)+0.8\cdot(3,3)=(1.8,1.8)`$；点 $`(3,4)`$ 紧挨右上峰，score 就是单个高斯的 $`-(x-\mu)=(0,-1)`$。
 
 ### 1.5 连到已知的东西
 
@@ -205,102 +205,105 @@ $`\mathrm{tr}(\nabla_xs_\theta)`$ 有 $`D`$ 个对角元，每个要一次反向
 沿用 [01 章](01-probability-tools.md)的加噪形式。取干净数据 $`x_0\sim p_{\mathrm{data}}`$ 和独立噪声 $`\epsilon\sim\mathcal N(0,I)`$：
 
 ```math
-x_t=a\,x_0+b\,\epsilon .
+x_u=a\,x_0+b\,\epsilon,\qquad a=\alpha_u,\quad b=\sigma_u .
 ```
 
-本章里下标 $`t`$ 只是“某个噪声水平”的标签，$`a,b>0`$ 是该水平的数据系数与噪声系数。两个常用特例：NCSN 取 $`a=1,\ b=\sigma`$（只加噪不缩放）；DDPM 取 $`a=\sqrt{\bar\alpha_t},\ b=\sqrt{1-\bar\alpha_t}`$。
+下标 $`u`$ 是全书的扩散时间（$`u=0`$ 是数据，$`u`$ 越大噪声越多）。本章始终停在某一个固定的 $`u`$ 上，所以把该处的数据系数 $`\alpha_u`$ 与噪声系数 $`\sigma_u`$ 简写成两个正数 $`a,b`$，$`x_u`$ 的边缘分布记作 $`p_u`$。两个常用特例：
+
+- NCSN 取 $`a=1,\ b=\sigma`$：只加噪不缩放。此时噪声水平由 $`\sigma`$ 一个数决定，带噪分布也写成 $`p_\sigma`$。这个 $`\sigma`$ 是符号表里的 $`\bar\sigma=\sigma_u/\alpha_u`$；本章 $`a\ne1`$ 的情形只以 $`a,b`$ 出现，不会混淆，所以省去横线。
+- DDPM 取 $`a=\sqrt{\bar\alpha_t},\ b=\sqrt{1-\bar\alpha_t}`$（[05 章](05-ddpm.md)，$`t`$ 是离散步）。
 
 01 章已推出两件事，本节直接使用：
 
-- **条件是高斯：** $`p(x_t\mid x_0)=\mathcal N(x_t;\,a x_0,\,b^2I)`$。由 §1.3，它的 score 有闭式
+- **条件是高斯：** $`p(x_u\mid x_0)=\mathcal N(x_u;\,a x_0,\,b^2I)`$。由 §1.3，它的 score 有闭式
 
 ```math
-\nabla_{x_t}\log p(x_t\mid x_0)=-\frac{x_t-a x_0}{b^2}=-\frac{\epsilon}{b}.
+\nabla_{x_u}\log p(x_u\mid x_0)=-\frac{x_u-a x_0}{b^2}=-\frac{\epsilon}{b}.
 ```
 
-- **边缘是混合：** $`p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,p(x_t\mid x_0)\,dx_0`$，每个数据点贡献一个高斯团。它的 score $`\nabla\log p_t`$ 没有闭式，是我们要学的对象。
+- **边缘是混合：** $`p_u(x_u)=\int p_{\mathrm{data}}(x_0)\,p(x_u\mid x_0)\,dx_0`$，每个数据点贡献一个高斯团。它的 score $`\nabla\log p_u`$ 没有闭式，是我们要学的对象。
 
 ### 3.2 核心恒等式：边缘 score 是条件 score 的后验平均
 
-从边缘密度的定义出发，对 $`x_t`$ 求梯度。**第一步**，交换求导与积分（被积函数对 $`x_t`$ 光滑，且高斯核的导数可积）：
+从边缘密度的定义出发，对 $`x_u`$ 求梯度。**第一步**，交换求导与积分（被积函数对 $`x_u`$ 光滑，且高斯核的导数可积）：
 
 ```math
-\nabla_{x_t}p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,\nabla_{x_t}p(x_t\mid x_0)\,dx_0 .
+\nabla_{x_u}p_u(x_u)=\int p_{\mathrm{data}}(x_0)\,\nabla_{x_u}p(x_u\mid x_0)\,dx_0 .
 ```
 
 **第二步**，对高斯核求导。任何密度都满足 $`\nabla p=p\,\nabla\log p`$，于是
 
 ```math
-\nabla_{x_t}p(x_t\mid x_0)=p(x_t\mid x_0)\,\nabla_{x_t}\log p(x_t\mid x_0).
+\nabla_{x_u}p(x_u\mid x_0)=p(x_u\mid x_0)\,\nabla_{x_u}\log p(x_u\mid x_0).
 ```
 
-**第三步**，两边除以 $`p_t(x_t)`$，左边变成 $`\nabla\log p_t`$；右边出现的 $`p_{\mathrm{data}}(x_0)\,p(x_t\mid x_0)/p_t(x_t)`$ 正是贝叶斯公式给出的后验 $`p(x_0\mid x_t)`$：
+**第三步**，两边除以 $`p_u(x_u)`$，左边变成 $`\nabla\log p_u`$；右边出现的 $`p_{\mathrm{data}}(x_0)\,p(x_u\mid x_0)/p_u(x_u)`$ 正是贝叶斯公式给出的后验 $`p(x_0\mid x_u)`$：
 
 ```math
-\nabla_{x_t}\log p_t(x_t)=\int\underbrace{\frac{p_{\mathrm{data}}(x_0)\,p(x_t\mid x_0)}{p_t(x_t)}}_{p(x_0\mid x_t)}\,\nabla_{x_t}\log p(x_t\mid x_0)\,dx_0
-=\mathbb E\big[\nabla_{x_t}\log p(x_t\mid x_0)\ \big|\ x_t\big].
+\nabla_{x_u}\log p_u(x_u)=\int\underbrace{\frac{p_{\mathrm{data}}(x_0)\,p(x_u\mid x_0)}{p_u(x_u)}}_{p(x_0\mid x_u)}\,\nabla_{x_u}\log p(x_u\mid x_0)\,dx_0
+=\mathbb E\big[\nabla_{x_u}\log p(x_u\mid x_0)\ \big|\ x_u\big].
 ```
 
-**直觉：** 站在带噪点 $`x_t`$ 上，每个可能的来源 $`x_0`$ 都说“往我这边走”（条件 score 指向 $`a x_0`$）；边缘 score 是这些意见按“$`x_t`$ 有多大可能来自 $`x_0`$”加权后的平均。这就是 §1.3 混合 score 公式的连续版本，$`r_k(x)`$ 换成了后验 $`p(x_0\mid x_t)`$。
+**直觉：** 站在带噪点 $`x_u`$ 上，每个可能的来源 $`x_0`$ 都说“往我这边走”（条件 score 指向 $`a x_0`$）；边缘 score 是这些意见按“$`x_u`$ 有多大可能来自 $`x_0`$”加权后的平均。这就是 §1.3 混合 score 公式的连续版本，$`r_k(x)`$ 换成了后验 $`p(x_0\mid x_u)`$。
 
 这一步对任何可微的条件核都成立；高斯的特殊之处只在于条件 score 有闭式。
 
 ### 3.3 Tweedie 公式：最优去噪器是后验均值
 
-把高斯核的条件 score $`-(x_t-a x_0)/b^2`$ 代入上式。$`x_t`$ 在条件期望里是已知量，可以提出来；期望的线性性给出
+把高斯核的条件 score $`-(x_u-a x_0)/b^2`$ 代入上式。$`x_u`$ 在条件期望里是已知量，可以提出来；期望的线性性给出
 
 ```math
-\nabla_{x_t}\log p_t(x_t)=\mathbb E\Big[-\frac{x_t-a x_0}{b^2}\ \Big|\ x_t\Big]=\frac{a\,\mathbb E[x_0\mid x_t]-x_t}{b^2}.
+\nabla_{x_u}\log p_u(x_u)=\mathbb E\Big[-\frac{x_u-a x_0}{b^2}\ \Big|\ x_u\Big]=\frac{a\,\mathbb E[x_0\mid x_u]-x_u}{b^2}.
 ```
 
 解出后验均值，就是 **Tweedie 公式**：
 
 ```math
-\boxed{\ \mathbb E[x_0\mid x_t]=\frac{x_t+b^2\,\nabla_{x_t}\log p_t(x_t)}{a}\ }
+\boxed{\ \mathbb E[x_0\mid x_u]=\frac{x_u+b^2\,\nabla_{x_u}\log p_u(x_u)}{a}\ }
 \qquad\xrightarrow{\ a=1,\ b=\sigma\ }\qquad
-\mathbb E[x_0\mid x_t]=x_t+\sigma^2\,\nabla\log p_\sigma(x_t).
+\mathbb E[x_0\mid x_u]=x_u+\sigma^2\,\nabla\log p_\sigma(x_u).
 ```
 
-用 $`x_t-a x_0=b\,\epsilon`$ 改写同一式，得到噪声版本：
+用 $`x_u-a x_0=b\,\epsilon`$ 改写同一式，得到噪声版本：
 
 ```math
-\nabla_{x_t}\log p_t(x_t)=-\frac{\mathbb E[\epsilon\mid x_t]}{b}.
+\nabla_{x_u}\log p_u(x_u)=-\frac{\mathbb E[\epsilon\mid x_u]}{b}.
 ```
 
-三个量 $`\nabla\log p_t`$、$`\mathbb E[x_0\mid x_t]`$、$`\mathbb E[\epsilon\mid x_t]`$ 互相线性换算：**学 score、学去噪、学噪声是同一件事。** 05 章的 $`\epsilon`$ 预测和 08 章的各种参数化都从这里出发。
+三个量 $`\nabla\log p_u`$、$`\mathbb E[x_0\mid x_u]`$、$`\mathbb E[\epsilon\mid x_u]`$ 互相线性换算：**学 score、学去噪、学噪声是同一件事。** 05 章的 $`\epsilon`$ 预测和 08 章的各种参数化都从这里出发。
 
-**为什么“最优去噪器 = 后验均值”。** 给定 $`x_t`$，要输出一个对 $`x_0`$ 的猜测 $`D(x_t)`$ 使 $`\mathbb E\Vert D(x_t)-x_0\Vert^2`$ 最小。对每个固定的 $`x_t`$，这是“找一个点 $`d`$ 使它到随机变量 $`x_0\mid x_t`$ 的均方距离最小”：
+**为什么“最优去噪器 = 后验均值”。** 给定 $`x_u`$，要输出一个对 $`x_0`$ 的猜测 $`D(x_u)`$ 使 $`\mathbb E\Vert D(x_u)-x_0\Vert^2`$ 最小。对每个固定的 $`x_u`$，这是“找一个点 $`d`$ 使它到随机变量 $`x_0\mid x_u`$ 的均方距离最小”：
 
 ```math
-\mathbb E\big[\Vert d-x_0\Vert^2\mid x_t\big]=\big\Vert d-\mathbb E[x_0\mid x_t]\big\Vert^2+\mathbb E\big[\Vert x_0-\mathbb E[x_0\mid x_t]\Vert^2\mid x_t\big].
+\mathbb E\big[\Vert d-x_0\Vert^2\mid x_u\big]=\big\Vert d-\mathbb E[x_0\mid x_u]\big\Vert^2+\mathbb E\big[\Vert x_0-\mathbb E[x_0\mid x_u]\Vert^2\mid x_u\big].
 ```
 
-这是“均方误差 = 偏差平方 + 方差”的分解（展开平方，交叉项因 $`\mathbb E[x_0-\mathbb E[x_0\mid x_t]\mid x_t]=0`$ 消失）。第二项与 $`d`$ 无关，所以最优的 $`d`$ 是后验均值。Tweedie 公式于是有了操作性的读法：
+这是“均方误差 = 偏差平方 + 方差”的分解（展开平方，交叉项因 $`\mathbb E[x_0-\mathbb E[x_0\mid x_u]\mid x_u]=0`$ 消失）。第二项与 $`d`$ 无关，所以最优的 $`d`$ 是后验均值。Tweedie 公式于是有了操作性的读法：
 
-> 从带噪点 $`x_t`$ 出发，沿 score 方向走 $`b^2`$ 那么远（再除以 $`a`$），就到了所有可能的干净来源的平均位置。
+> 从带噪点 $`x_u`$ 出发，沿 score 方向走 $`b^2`$ 那么远（再除以 $`a`$），就到了所有可能的干净来源的平均位置。
 
 ![数据只取 ±1 时三个噪声水平下的样本对与后验均值曲线。σ=0.3 时曲线几乎是阶跃，把每个带噪点送回最近的数据点；σ=0.7 时是平滑的 S 形；σ=1.5 时曲线在很宽的范围内停在 -1 与 +1 之间](../assets/book04-tweedie-denoiser.png)
 
-上图的数据只有两个点 $`x_0\in\{-1,+1\}`$，等概率，$`a=1`$。此时后验均值有闭式 $`\mathbb E[x_0\mid x_t]=\tanh(x_t/\sigma^2)`$（练习 B）。三点观察：
+上图的数据只有两个点 $`x_0\in\{-1,+1\}`$，等概率，$`a=1`$。此时后验均值有闭式 $`\mathbb E[x_0\mid x_u]=\tanh(x_u/\sigma^2)`$（练习 B）。三点观察：
 
-- **噪声小**（左）：$`x_t`$ 几乎唯一确定来源，后验均值贴着最近的数据点，去噪器是“吸附到最近邻”。
-- **噪声大**（右）：$`x_t=0.5`$ 既可能来自 $`+1`$ 也可能来自 $`-1`$，后验均值落在两者之间的 $`0.22`$，**它不是任何一个真实数据点**。图像上这对应“高噪声时最优去噪结果是模糊的平均图”，与用 MSE 训练的超分、去模糊网络输出偏糊是同一个原因。
+- **噪声小**（左）：$`x_u`$ 几乎唯一确定来源，后验均值贴着最近的数据点，去噪器是“吸附到最近邻”。
+- **噪声大**（右）：$`x_u=0.5`$ 既可能来自 $`+1`$ 也可能来自 $`-1`$，后验均值落在两者之间的 $`0.22`$，**它不是任何一个真实数据点**。图像上这对应“高噪声时最优去噪结果是模糊的平均图”，与用 MSE 训练的超分、去模糊网络输出偏糊是同一个原因。
 - 后验均值曲线始终比对角线（不去噪）更靠近数据：score 把带噪点往数据方向拉。
 
 一步去噪只能给出平均，所以生成需要多步：每一步去掉一点噪声、后验变窄一点，平均才逐渐收敛到某一个具体样本。这是 05、09 章的内容。
 
 ### 3.4 推导：去噪 score matching 与显式 score matching 只差常数
 
-现在把目标分布换成加噪后的 $`p_t`$。显式目标仍含未知的 $`\nabla\log p_t`$：
+现在把目标分布换成加噪后的 $`p_u`$。显式目标仍含未知的 $`\nabla\log p_u`$：
 
 ```math
-J_{\mathrm{ESM}}(\theta)=\frac12\,\mathbb E_{x_t\sim p_t}\Big[\big\Vert s_\theta(x_t)-\nabla\log p_t(x_t)\big\Vert^2\Big].
+J_{\mathrm{ESM}}(\theta)=\frac12\,\mathbb E_{x_u\sim p_u}\Big[\big\Vert s_\theta(x_u)-\nabla\log p_u(x_u)\big\Vert^2\Big].
 ```
 
 Vincent（2011）提出把回归目标换成有闭式的条件 score，这就是去噪 score matching（denoising score matching, DSM）：
 
 ```math
-J_{\mathrm{DSM}}(\theta)=\frac12\,\mathbb E_{x_0\sim p_{\mathrm{data}},\ x_t\sim p(\cdot\mid x_0)}\Big[\big\Vert s_\theta(x_t)-\nabla_{x_t}\log p(x_t\mid x_0)\big\Vert^2\Big].
+J_{\mathrm{DSM}}(\theta)=\frac12\,\mathbb E_{x_0\sim p_{\mathrm{data}},\ x_u\sim p(\cdot\mid x_0)}\Big[\big\Vert s_\theta(x_u)-\nabla_{x_u}\log p(x_u\mid x_0)\big\Vert^2\Big].
 ```
 
 **断言：** $`J_{\mathrm{ESM}}(\theta)=J_{\mathrm{DSM}}(\theta)+\text{常数}`$，常数与 $`\theta`$ 无关。
@@ -309,28 +312,28 @@ J_{\mathrm{DSM}}(\theta)=\frac12\,\mathbb E_{x_0\sim p_{\mathrm{data}},\ x_t\sim
 
 ```math
 \begin{aligned}
-J_{\mathrm{ESM}}&=\frac12\,\mathbb E_{p_t}\Vert s_\theta(x_t)\Vert^2-\mathbb E_{p_t}\big[s_\theta(x_t)^\top\nabla\log p_t(x_t)\big]+C_2,\\ J_{\mathrm{DSM}}&=\frac12\,\mathbb E_{x_0,x_t}\Vert s_\theta(x_t)\Vert^2-\mathbb E_{x_0,x_t}\big[s_\theta(x_t)^\top\nabla_{x_t}\log p(x_t\mid x_0)\big]+C_3 .
+J_{\mathrm{ESM}}&=\frac12\,\mathbb E_{p_u}\Vert s_\theta(x_u)\Vert^2-\mathbb E_{p_u}\big[s_\theta(x_u)^\top\nabla\log p_u(x_u)\big]+C_2,\\ J_{\mathrm{DSM}}&=\frac12\,\mathbb E_{x_0,x_u}\Vert s_\theta(x_u)\Vert^2-\mathbb E_{x_0,x_u}\big[s_\theta(x_u)^\top\nabla_{x_u}\log p(x_u\mid x_0)\big]+C_3 .
 \end{aligned}
 ```
 
 $`C_2,C_3`$ 是目标自身的平方项，不含 $`\theta`$。逐项比较：
 
-- **第一项相等。** $`s_\theta(x_t)`$ 只依赖 $`x_t`$；联合分布 $`p_{\mathrm{data}}(x_0)p(x_t\mid x_0)`$ 对 $`x_0`$ 积分后正是 $`p_t(x_t)`$，所以两个期望相同。
-- **交叉项相等。** 把 ESM 的交叉项写成积分，依次用 $`p_t\nabla\log p_t=\nabla p_t`$、§3.2 第一步（交换求导与积分）、§3.2 第二步（$`\nabla p=p\nabla\log p`$）：
+- **第一项相等。** $`s_\theta(x_u)`$ 只依赖 $`x_u`$；联合分布 $`p_{\mathrm{data}}(x_0)p(x_u\mid x_0)`$ 对 $`x_0`$ 积分后正是 $`p_u(x_u)`$，所以两个期望相同。
+- **交叉项相等。** 把 ESM 的交叉项写成积分，依次用 $`p_u\nabla\log p_u=\nabla p_u`$、§3.2 第一步（交换求导与积分）、§3.2 第二步（$`\nabla p=p\nabla\log p`$）：
 
 ```math
 \begin{aligned}
-\int p_t(x_t)\,s_\theta(x_t)^\top\nabla\log p_t(x_t)\,dx_t&=\int s_\theta(x_t)^\top\nabla p_t(x_t)\,dx_t\\ &=\int s_\theta(x_t)^\top\Big[\int p_{\mathrm{data}}(x_0)\,\nabla_{x_t}p(x_t\mid x_0)\,dx_0\Big]dx_t\\ &=\iint p_{\mathrm{data}}(x_0)\,p(x_t\mid x_0)\,s_\theta(x_t)^\top\nabla_{x_t}\log p(x_t\mid x_0)\,dx_0\,dx_t .
+\int p_u(x_u)\,s_\theta(x_u)^\top\nabla\log p_u(x_u)\,dx_u&=\int s_\theta(x_u)^\top\nabla p_u(x_u)\,dx_u\\ &=\int s_\theta(x_u)^\top\Big[\int p_{\mathrm{data}}(x_0)\,\nabla_{x_u}p(x_u\mid x_0)\,dx_0\Big]dx_u\\ &=\iint p_{\mathrm{data}}(x_0)\,p(x_u\mid x_0)\,s_\theta(x_u)^\top\nabla_{x_u}\log p(x_u\mid x_0)\,dx_0\,dx_u .
 \end{aligned}
 ```
 
 最后一行就是 DSM 的交叉项。所以 $`J_{\mathrm{ESM}}-J_{\mathrm{DSM}}=C_2-C_3`$。∎
 
-**直觉（第二种看法）。** DSM 是一个普通的回归问题：输入 $`x_t`$，带噪的标签 $`\nabla\log p(x_t\mid x_0)`$。均方回归的最优解是标签的条件均值（§3.3 的偏差-方差分解对任何标签都成立），而 §3.2 已经算出这个条件均值就是边缘 score。**单个样本的标签是错的（它指向这一个 $`x_0`$），但平均起来是对的。** 07 章证明“条件 flow matching 与边缘 flow matching 梯度相同”用的是同一个论证，只是标签从条件 score 换成条件速度。
+**直觉（第二种看法）。** DSM 是一个普通的回归问题：输入 $`x_u`$，带噪的标签 $`\nabla\log p(x_u\mid x_0)`$。均方回归的最优解是标签的条件均值（§3.3 的偏差-方差分解对任何标签都成立），而 §3.2 已经算出这个条件均值就是边缘 score。**单个样本的标签是错的（它指向这一个 $`x_0`$），但平均起来是对的。** 07 章证明“条件 flow matching 与边缘 flow matching 梯度相同”用的是同一个论证，只是标签从条件 score 换成条件速度。
 
 ![左：对模型 s_θ(x)=-θx，去噪目标、显式目标、隐式目标随 θ 变化的三条曲线是互相平移的抛物线，最小点都在 θ=0.8。右：单样本去噪目标散落在两条斜线上，它们在每个小区间内的平均落在边缘 score 曲线上](../assets/book04-objectives.png)
 
-上图用一维例子核对（数据 $`\pm1`$，$`\sigma=0.5`$，模型 $`s_\theta(x)=-\theta x`$，40 万样本）。左：三条目标曲线是同一条抛物线的上下平移，最小点都在 $`\theta^*=1/(1+\sigma^2)=0.8`$；实测 $`J_{\mathrm{DSM}}-J_{\mathrm{ISM}}=2.006`$（理论值 $`1/(2\sigma^2)=2`$），$`J_{\mathrm{ESM}}-J_{\mathrm{ISM}}=1.453`$（即 §2.2 的 $`C_1`$）。右：橙色点是单样本标签 $`-\epsilon/\sigma`$，它们落在两条斜线上（各对应一个数据点），没有一个落在黑色的边缘 score 曲线上；但每个小区间内的平均（蓝点）恰好在黑线上。
+上图用一维例子核对（数据 $`\pm1`$，$`\sigma=0.5`$，模型 $`s_\theta(x)=-\theta x`$，40 万样本）。左：三条目标曲线是同一条抛物线的上下平移，最小点都在 $`\theta^*=1/(1+\sigma^2)=0.8`$；实测 $`J_{\mathrm{ESM}}-J_{\mathrm{ISM}}=1.453`$，这是 §2.2 的常数 $`C_1=\tfrac12\mathbb E\Vert\nabla\log p_\sigma\Vert^2`$；实测 $`J_{\mathrm{DSM}}-J_{\mathrm{ISM}}=2.006`$，理论值是 $`C_3=1/(2\sigma^2)=2`$（由 $`J_{\mathrm{ESM}}=J_{\mathrm{ISM}}+C_1`$ 与 $`J_{\mathrm{ESM}}=J_{\mathrm{DSM}}+C_2-C_3`$ 相减，而 $`C_1`$ 与 $`C_2`$ 是同一个量）。右：橙色点是单样本标签 $`-\epsilon/\sigma=-(x_u-x_0)/\sigma^2`$，它们落在两条斜线上（各对应一个数据点 $`x_0=\pm1`$）；在两个数据点之间，两条斜线都偏离黑色的边缘 score 曲线，但每个小区间内标签的平均（蓝点）落在黑线上。
 
 ### 3.5 代码：去噪目标与 Tweedie 核对
 
@@ -346,15 +349,15 @@ opt = torch.optim.Adam(net.parameters(), lr=1e-3)
 for step in range(3000):
     i = torch.randint(0, len(x0), (1024,))
     eps = torch.randn(1024, 1)                           # ε
-    xt = x0[i] + sigma * eps                             # x_t = x_0 + σε
-    loss = 0.5 * ((net(xt) + eps / sigma) ** 2).mean()   # 标签 -ε/σ = ∇ log p(x_t | x_0)
+    xu = x0[i] + sigma * eps                             # x_u = x_0 + σε
+    loss = 0.5 * ((net(xu) + eps / sigma) ** 2).mean()   # 标签 -ε/σ = ∇ log p(x_u | x_0)
     opt.zero_grad(); loss.backward(); opt.step()
-xt = torch.tensor([[-1.5], [-0.3], [0.0], [0.3], [1.5]])
-print((xt + sigma ** 2 * net(xt)).flatten())   # Tweedie: [-1.007, -0.576, -0.014, 0.541, 0.998]
-print(torch.tanh(xt / sigma ** 2).flatten())   # 解析值:  [-0.996, -0.546,  0.000, 0.546, 0.996]
+xu = torch.tensor([[-1.5], [-0.3], [0.0], [0.3], [1.5]])
+print((xu + sigma ** 2 * net(xu)).flatten())   # Tweedie: [-1.007, -0.576, -0.014, 0.541, 0.998]
+print(torch.tanh(xu / sigma ** 2).flatten())   # 解析值:  [-0.996, -0.546,  0.000, 0.546, 0.996]
 ```
 
-训练中网络从未见过真实 score，也从未被要求输出后验均值；但学到的 $`s_\theta`$ 代入 Tweedie 公式后，与解析后验均值 $`\tanh(x_t/\sigma^2)`$ 相差不超过 0.03。
+训练中网络从未见过真实 score，也从未被要求输出后验均值；但学到的 $`s_\theta`$ 代入 Tweedie 公式后，与解析后验均值 $`\tanh(x_u/\sigma^2)`$ 相差不超过 0.03。
 
 ### 3.6 设计取舍：$`\sigma`$ 选多大
 
@@ -365,7 +368,7 @@ DSM 学到的是 $`p_\sigma`$ 的 score，不是 $`p_{\mathrm{data}}`$ 的。两
 
 单个 $`\sigma`$ 没有两全的取值。§5 的答案是全都要：一个网络学一整列 $`\sigma`$。
 
-**推导起点：** $`p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,\mathcal N(x_t;a x_0,b^2I)\,dx_0`$，对 $`x_t`$ 求梯度再除以 $`p_t`$。
+**推导起点：** $`p_u(x_u)=\int p_{\mathrm{data}}(x_0)\,\mathcal N(x_u;a x_0,b^2I)\,dx_0`$，对 $`x_u`$ 求梯度再除以 $`p_u`$。
 
 ## 4. Langevin 动力学：只用 score 采样
 
@@ -374,46 +377,46 @@ DSM 学到的是 $`p_\sigma`$ 的 score，不是 $`p_{\mathrm{data}}`$ 的。两
 有了 score，怎样产生样本？Langevin 动力学从任意起点 $`x^{(0)}`$ 出发，反复执行
 
 ```math
-x^{(k+1)}=x^{(k)}+\eta\,s\big(x^{(k)}\big)+\sqrt{2\eta}\,z^{(k)},\qquad z^{(k)}\sim\mathcal N(0,I),
+x^{(k+1)}=x^{(k)}+\delta\,s\big(x^{(k)}\big)+\sqrt{2\delta}\,z^{(k)},\qquad z^{(k)}\sim\mathcal N(0,I),
 ```
 
-$`\eta>0`$ 是步长。第一项是沿 $`\log p`$ 的梯度上升，第二项每步注入新的高斯噪声。当 $`\eta\to0`$、步数趋于无穷时，$`x^{(k)}`$ 的分布收敛到 $`p`$。
+$`\delta>0`$ 是步长。第一项是沿 $`\log p`$ 的梯度上升，第二项每步注入新的高斯噪声。当 $`\delta\to0`$、步数趋于无穷时，$`x^{(k)}`$ 的分布收敛到 $`p`$。
 
 ![左：四条 Langevin 轨迹从方块起点沿 score 漂向最近的峰，之后在峰附近随机游走。中：2000 条带噪声项的链的终点铺成两团，每团形状与数据分布的等高线一致。右：去掉噪声项后所有链塌缩到两个峰顶](../assets/book04-langevin.png)
 
-左图：轨迹先被 score 拉向最近的峰，到达后不停下，而是在峰附近游走。中图：2000 条链（起点在 $`[-8,8]^2`$ 上均匀，$`\eta=0.02`$，1000 步）的终点，右上团内部的标准差实测 0.999（数据为 1）。右图：去掉噪声项，就是纯梯度上升，所有点塌到两个峰顶，得到的是众数而不是样本。
+左图：轨迹先被 score 拉向最近的峰，到达后不停下，而是在峰附近游走。中图：2000 条链（起点在 $`[-8,8]^2`$ 上均匀，$`\delta=0.02`$，1000 步）的终点，右上团内部的标准差实测 0.999（数据为 1）。右图：去掉噪声项，就是纯梯度上升，所有点塌到两个峰顶，得到的是众数而不是样本。
 
 **噪声项的作用**一句话：梯度项把点往高密度处聚，噪声项把点往外推，两者平衡时点云的形状恰好是 $`p`$。
 
-### 4.2 推导：为什么系数是 $`\sqrt{2\eta}`$
+### 4.2 推导：为什么系数是 $`\sqrt{2\delta}`$
 
 先在能精确算的例子上看平衡是怎么发生的。取 $`p=\mathcal N(0,1)`$，$`s(x)=-x`$，噪声系数先写成待定的 $`c`$：
 
 ```math
-x^{(k+1)}=(1-\eta)\,x^{(k)}+c\,z^{(k)} .
+x^{(k+1)}=(1-\delta)\,x^{(k)}+c\,z^{(k)} .
 ```
 
 $`x^{(k)}`$ 与 $`z^{(k)}`$ 独立，由 01 章“独立高斯线性组合的方差相加”，方差 $`v_k=\mathrm{Var}(x^{(k)})`$ 满足
 
 ```math
-v_{k+1}=(1-\eta)^2v_k+c^2 .
+v_{k+1}=(1-\delta)^2v_k+c^2 .
 ```
 
-$`0\lt \eta\lt 2`$ 时 $`(1-\eta)^2\lt 1`$，递推收敛到不动点 $`v_\infty`$，由 $`v_\infty=(1-\eta)^2v_\infty+c^2`$ 解出
+$`0\lt \delta\lt 2`$ 时 $`(1-\delta)^2\lt 1`$，递推收敛到不动点 $`v_\infty`$，由 $`v_\infty=(1-\delta)^2v_\infty+c^2`$ 解出
 
 ```math
-v_\infty=\frac{c^2}{1-(1-\eta)^2}=\frac{c^2}{2\eta-\eta^2}.
+v_\infty=\frac{c^2}{1-(1-\delta)^2}=\frac{c^2}{2\delta-\delta^2}.
 ```
 
-要让 $`\eta\to0`$ 时 $`v_\infty\to1`$（目标方差），必须 $`c^2=2\eta`$。此时
+要让 $`\delta\to0`$ 时 $`v_\infty\to1`$（目标方差），必须 $`c^2=2\delta`$。此时
 
 ```math
-v_\infty=\frac{2\eta}{2\eta-\eta^2}=\frac{1}{1-\eta/2}.
+v_\infty=\frac{2\delta}{2\delta-\delta^2}=\frac{1}{1-\delta/2}.
 ```
 
-两个结论：系数 $`\sqrt{2\eta}`$ 是唯一让梯度收缩与噪声扩张在小步长下精确抵消的取值；**有限步长带来偏差**，$`\eta=0.02`$ 时平稳方差是 $`1.01`$ 而不是 1。实用中这个偏差可以用 Metropolis–Hastings 校正消除，生成模型里一般直接忽略，因为 score 本身的估计误差更大。
+两个结论：$`\sqrt{2\delta}`$ 是唯一让梯度收缩与噪声扩张在小步长极限下恰好抵消的系数；**有限步长带来偏差**，$`\delta=0.02`$ 时平稳方差是 $`1.01`$ 而不是 1。实用中这个偏差可以用 Metropolis–Hastings 校正消除，生成模型里一般直接忽略，因为 score 本身的估计误差更大。
 
-**一般分布。** 令 $`\eta\to0`$，更新规则成为随机微分方程 $`dx=s(x)\,dt+\sqrt2\,dW`$。粒子密度 $`\rho_t`$ 的演化由 Fokker–Planck 方程给出（[06 章](06-sde-probability-flow.md)推导；这里只用它的形式）：
+**一般分布。** 令 $`\delta\to0`$，更新规则成为随机微分方程 $`dx=s(x)\,dt+\sqrt2\,dW`$。粒子密度 $`\rho_t`$ 的演化由 Fokker–Planck 方程给出（[06 章](06-sde-probability-flow.md)推导；这里只用它的形式）：
 
 ```math
 \partial_t\rho_t=-\nabla\cdot\big(\rho_t\,s\big)+\Delta\rho_t .
@@ -433,18 +436,18 @@ v_\infty=\frac{2\eta}{2\eta-\eta^2}=\frac{1}{1-\eta/2}.
 
 ```python
 torch.manual_seed(0)
-eta = 0.02                                       # 步长 η
+delta = 0.02                                     # 步长 δ
 x = torch.rand(2000, 2) * 16 - 8                 # 起点：[-8,8]² 上均匀
 for k in range(1000):
     z = torch.randn_like(x)                      # z ~ N(0, I)
-    x = x + eta * score(log_q, x).detach() + (2 * eta) ** 0.5 * z
+    x = x + delta * score(log_q, x).detach() + (2 * delta) ** 0.5 * z
 right = x.sum(1) > 0
 print(x[right].std(0), (~right).float().mean())  # [1.001, 0.997]；0.4995
 ```
 
 循环体一行对应更新规则。输出的第一项是右上峰内部的标准差，与数据的 1 吻合。第二项是落在左下峰的比例：**0.50，而数据分布里它是 0.20。** 每个峰内部采对了，峰之间的比例错了。下一节解释原因。
 
-**推导起点：** 对 $`\mathcal N(0,1)`$ 写出 $`x^{(k+1)}=(1-\eta)x^{(k)}+c\,z`$ 的方差递推，求不动点。
+**推导起点：** 对 $`\mathcal N(0,1)`$ 写出 $`x^{(k+1)}=(1-\delta)x^{(k)}+c\,z`$ 的方差递推，求不动点。
 
 ## 5. 三个困难与多噪声尺度
 
@@ -487,7 +490,7 @@ J=\frac12\int p(x)\,\big\Vert s_\theta(x)-\nabla\log p(x)\big\Vert^2dx .
 \nabla\log p(x)\approx\nabla\log p_1(x),
 ```
 
-**权重 $`w_1`$ 在求对数梯度时作为常数消失了。** 把权重从 0.2 / 0.8 改成 0.5 / 0.5，两个峰附近的 score 几乎不变，变的只有中间那条分界线的位置和线上那一窄带的值。Langevin 链落进哪个峰由起点在分界线的哪一侧决定（均匀起点时约一半一半），之后要靠噪声翻越 8.5 个标准差宽的低密度区才能换峰，所需步数随距离平方指数增长。理论上链最终会收敛到正确比例，实际上等不到。
+**权重 $`w_1`$ 在求对数梯度时作为常数消失了。** 把权重从 0.2 / 0.8 改成 0.5 / 0.5，两个峰附近的 score 几乎不变，变的只有中间那条分界线的位置和线上那一窄带的值。Langevin 链落进哪个峰由起点在分界线的哪一侧决定（均匀起点时约一半一半），之后要靠噪声翻越 8.5 个标准差宽的低密度区才能换峰。两峰相距 $`d`$ 时，中点处的 $`-\log p`$ 比峰顶高约 $`(d/2)^2/2=d^2/8`$，翻越一次的等待时间是 $`e^{d^2/8}`$ 量级，随距离的平方指数增长。理论上链最终会收敛到正确比例，实际上等不到。
 
 这与 score 的优点是同一枚硬币的两面：score 不含归一化常数，也就不含“每个峰各占多少质量”这类全局信息，全局信息只编码在低密度区的 score 里，而那里恰好既学不准、又走不到。
 
@@ -503,35 +506,35 @@ NCSN（noise conditional score network）的做法是取一列等比递减的噪
 
 $`\sigma_1`$ 大到 $`p_{\sigma_1}`$ 近似一个宽高斯，$`\sigma_L`$ 小到 $`p_{\sigma_L}\approx p_{\mathrm{data}}`$，然后：
 
-**训练：一个网络学所有水平。** 网络 $`s_\theta(x,\sigma)`$ 以噪声水平为额外输入，每个水平用 §3 的去噪目标（$`a=1,b=\sigma`$，条件 score 为 $`-(x_t-x_0)/\sigma^2=-\epsilon/\sigma`$）：
+**训练：一个网络学所有水平。** 网络 $`s_\theta(x,\sigma)`$ 以噪声水平为额外输入，每个水平用 §3 的去噪目标（$`a=1,b=\sigma`$，条件 score 为 $`-(x_u-x_0)/\sigma^2=-\epsilon/\sigma`$）：
 
 ```math
-\ell(\theta;\sigma)=\frac12\,\mathbb E_{x_0,\epsilon}\Big[\big\Vert s_\theta(x_0+\sigma\epsilon,\sigma)+\frac{\epsilon}{\sigma}\big\Vert^2\Big],
+J_{\mathrm{DSM}}(\theta;\sigma)=\frac12\,\mathbb E_{x_0,\epsilon}\Big[\big\Vert s_\theta(x_0+\sigma\epsilon,\sigma)+\frac{\epsilon}{\sigma}\big\Vert^2\Big],
 \qquad
-\mathcal L(\theta)=\frac1L\sum_{i=1}^L\lambda(\sigma_i)\,\ell(\theta;\sigma_i).
+\mathcal L(\theta)=\frac1L\sum_{i=1}^L\lambda(\sigma_i)\,J_{\mathrm{DSM}}(\theta;\sigma_i).
 ```
 
-**权重 $`\lambda(\sigma)=\sigma^2`$ 的理由。** 标签 $`-\epsilon/\sigma`$ 的幅度是 $`1/\sigma`$ 量级，所以 $`\ell(\theta;\sigma)`$ 是 $`1/\sigma^2`$ 量级；不加权的话 $`\sigma=0.01`$ 一项比 $`\sigma=1`$ 一项大一万倍，训练只顾最小的噪声。乘上 $`\sigma^2`$：
+**权重 $`\lambda(\sigma)=\sigma^2`$ 的理由。** 标签 $`-\epsilon/\sigma`$ 的幅度是 $`1/\sigma`$ 量级，所以 $`J_{\mathrm{DSM}}(\theta;\sigma)`$ 是 $`1/\sigma^2`$ 量级；不加权的话 $`\sigma=0.01`$ 一项比 $`\sigma=1`$ 一项大一万倍，训练只顾最小的噪声。乘上 $`\sigma^2`$：
 
 ```math
-\sigma^2\,\ell(\theta;\sigma)=\frac12\,\mathbb E\Big[\big\Vert\sigma\,s_\theta(x_0+\sigma\epsilon,\sigma)+\epsilon\big\Vert^2\Big],
+\sigma^2\,J_{\mathrm{DSM}}(\theta;\sigma)=\frac12\,\mathbb E\Big[\big\Vert\sigma\,s_\theta(x_0+\sigma\epsilon,\sigma)+\epsilon\big\Vert^2\Big],
 ```
 
 括号里是 $`\sigma s_\theta`$ 与 $`-\epsilon`$ 的差，两者都是单位量级，各水平的损失大小一致。令 $`\epsilon_\theta=-\sigma s_\theta`$，这一项就是 $`\tfrac12\mathbb E\Vert\epsilon_\theta-\epsilon\Vert^2`$：**预测噪声的均方误差。** 05 章 DDPM 的简化损失会从完全不同的起点（变分下界）走到同一个式子。
 
-**采样：退火 Langevin 动力学**（annealed Langevin dynamics）。从 $`\sigma_1`$ 开始，每个水平跑 $`T`$ 步 Langevin，终点作为下一个水平的起点：
+**采样：退火 Langevin 动力学**（annealed Langevin dynamics）。从 $`\sigma_1`$ 开始，每个水平跑 $`K`$ 步 Langevin，终点作为下一个水平的起点。第 $`i`$ 级的步长 $`\delta_i`$ 由最末一级的步长 $`\delta_L`$ 按方差比放大：
 
 ```math
-x\leftarrow x+\eta_i\,s_\theta(x,\sigma_i)+\sqrt{2\eta_i}\,z,\qquad \eta_i=\varepsilon\cdot\frac{\sigma_i^2}{\sigma_L^2}.
+x\leftarrow x+\delta_i\,s_\theta(x,\sigma_i)+\sqrt{2\delta_i}\,z,\qquad \delta_i=\delta_L\cdot\frac{\sigma_i^2}{\sigma_L^2}.
 ```
 
 在大噪声下，链先决定“去哪个峰”，此时峰间畅通、比例正确；噪声逐级减小，链已身处高密度区，只需在局部细化，而局部的 score 是学得准的（§5.2 的图：每个水平的准确区域都覆盖了上一水平样本所在的区域）。
 
-**步长 $`\eta_i\propto\sigma_i^2`$ 的理由。** $`p_{\sigma}`$ 的特征宽度是 $`\sigma`$，score 的量级是 $`1/\sigma`$。一步里漂移项的大小是 $`\eta/\sigma`$，噪声项的大小是 $`\sqrt{2\eta}`$。取 $`\eta=c\,\sigma^2`$，两者分别是 $`c\,\sigma`$ 与 $`\sqrt{2c}\,\sigma`$：每一步移动的距离都是当前分布宽度的固定比例，漂移与噪声之比也与 $`\sigma`$ 无关。每个水平于是用同样多的步数走过同样“相对远”的路。
+**步长 $`\delta_i\propto\sigma_i^2`$ 的理由。** $`p_{\sigma}`$ 的特征宽度是 $`\sigma`$，score 的量级是 $`1/\sigma`$。一步里漂移项的大小是 $`\delta/\sigma`$，噪声项的大小是 $`\sqrt{2\delta}`$。取 $`\delta=c\,\sigma^2`$（$`c`$ 是与 $`\sigma`$ 无关的常数），两者分别是 $`c\,\sigma`$ 与 $`\sqrt{2c}\,\sigma`$：每一步移动的距离都是当前分布宽度的固定比例，漂移与噪声之比也与 $`\sigma`$ 无关。每个水平于是用同样多的步数走过同样“相对远”的路。
 
 ![四幅采样结果。直接采样左下峰占 21.6%；单一水平 Langevin 占 48.6%；真实 score 的退火 Langevin 占 20.7%；学到的 score 的退火 Langevin 占 22.2%](../assets/book04-annealed-langevin.png)
 
-上图各 2000 个样本，目标比例 20%（直接采样的 2000 个样本里实测 21.6%，抽样误差约 0.9%）。单一水平的 Langevin 给出 48.6%；退火 Langevin（$`\sigma`$ 从 10 到 0.1 共 10 级，每级 100 步）用真实 score 给出 20.7%，用 §5.2 训练的多尺度网络给出 22.2%。
+上图各 2000 个样本，目标比例 20%（直接采样的 2000 个样本里实测 21.6%，抽样误差约 0.9%）。单一水平的 Langevin 给出 48.6%；退火 Langevin（$`\sigma`$ 从 10 到 0.1 共 10 级，每级 $`K=100`$ 步，$`\delta_L=10^{-3}`$）用真实 score 给出 20.7%，用 §5.2 训练的多尺度网络给出 22.2%。
 
 ### 5.5 代码：退火 Langevin
 
@@ -546,21 +549,21 @@ torch.manual_seed(0)
 sigmas = torch.logspace(1, -1, 10)               # σ_1=10 → σ_L=0.1，等比
 x = torch.rand(2000, 2) * 16 - 8
 for sigma in sigmas:                             # 外层：噪声水平从大到小
-    eta = 1e-3 * sigma ** 2 / sigmas[-1] ** 2    # η_i = ε σ_i² / σ_L²
-    for k in range(100):                         # 内层：T 步 Langevin
-        x = x + eta * score_sigma(x, sigma) + (2 * eta) ** 0.5 * torch.randn_like(x)
+    delta = 1e-3 * sigma ** 2 / sigmas[-1] ** 2  # δ_i = δ_L σ_i² / σ_L²，δ_L = 1e-3
+    for k in range(100):                         # 内层：K 步 Langevin
+        x = x + delta * score_sigma(x, sigma) + (2 * delta) ** 0.5 * torch.randn_like(x)
 print((x.sum(1) < 0).float().mean())             # 0.2295
 ```
 
-`score_sigma` 是 §1.3 的混合 score 公式（`r` 对应 $`r_k(x)`$），闭式来自“高斯卷高斯仍是高斯，方差相加”。左下峰比例从 0.50 回到 0.23；每级步数加到 300 时为 0.20，剩余偏差来自每级没有完全混合。
+`score_sigma` 是 §1.3 的混合 score 公式（`r` 对应 $`r_k(x)`$），闭式来自“高斯卷高斯仍是高斯，方差相加”。左下峰比例从 0.50 回到 0.23。2000 条链的抽样误差约 0.01；把链数加到 20 万条，每级 100 步给出 0.216，每级 300 步给出 0.208。超出 0.20 的部分来自每级步数有限、链没有完全混合，步数越多越小。
 
 ### 5.6 设计取舍
 
-- **$`\sigma_1`$ 取多大。** 要让最远的两个数据点之间能混合，$`\sigma_1`$ 应与训练数据两两之间的最大欧氏距离同量级（Song & Ermon 2020，Technique 1）。本章的例子里峰间距 8.5，取 $`\sigma_1=10`$。NCSN 原文在图像上取 $`\sigma_1=1`$，偏小，是其在更高分辨率上失败的原因之一。
+- **$`\sigma_1`$ 取多大。** 要让最远的两个数据点之间能混合，$`\sigma_1`$ 应与训练数据两两之间的最大欧氏距离同量级（Song & Ermon 2020，Technique 1）。本章的例子里峰间距 8.5，取 $`\sigma_1=10`$。NCSN 原文在图像上取 $`\sigma_1=1`$，而 CIFAR-10 训练图像两两距离的中位数约为 18；Song & Ermon 2020 §3.1 据此判断这个取值太小，Langevin 链在第一级就难以在不同图像之间转移，样本多样性不足。
 - **相邻水平的比值 $`\gamma`$。** 上一级的终点要落在下一级学得准的区域里，所以相邻的 $`p_{\sigma_i}`$ 要有足够重叠。高维下高斯的质量集中在半径 $`\sigma\sqrt D`$ 的薄壳上，壳厚只有 $`\sigma`$ 量级，维数越高相邻壳越难重叠，$`\gamma`$ 要越接近 1、级数 $`L`$ 越多（同上，Technique 2）。
 - **为什么是等比。** 各级之间的“相对难度”只取决于比值 $`\sigma_i/\sigma_{i+1}`$；等比让每一级同样难。
-- **终点的残余噪声。** 最后得到的是 $`p_{\sigma_L}`$ 的样本，带有标准差 $`\sigma_L`$ 的噪声。用 Tweedie 公式做最后一步去噪 $`x\leftarrow x+\sigma_L^2\,s_\theta(x,\sigma_L)`$ 即可去掉，这一步对 FID 的改善很明显（同上，算法 1 的末行）。
-- **成本。** NCSN 生成一张图要 $`L\times T=10\times100=1000`$ 次网络求值。
+- **终点的残余噪声。** 最后得到的是 $`p_{\sigma_L}`$ 的样本，带有标准差 $`\sigma_L`$ 的噪声。用 Tweedie 公式做最后一步去噪 $`x\leftarrow x+\sigma_L^2\,s_\theta(x,\sigma_L)`$ 即可去掉。Song & Ermon 2020 的算法 1 把它作为可选的末行，并在 §2.2 引 Jolicoeur-Martineau et al. 2020 的结果：这一步常常显著改善 FID。
+- **成本。** NCSN 生成一张图要 $`L\times K=10\times100=1000`$ 次网络求值。
 
 ### 5.7 这一章把主线推进到了哪里
 
@@ -580,7 +583,7 @@ print((x.sum(1) < 0).float().mean())             # 0.2295
 | 损失权重 $`\lambda(\sigma)`$、网络该输出 score 还是噪声还是干净数据 | [08 参数化、噪声日程与损失加权](08-parameterization-weighting.md) |
 | 采样步数 | [09 采样器](09-samplers.md)、[15 轨迹蒸馏](15-trajectory-distillation.md) |
 
-**推导起点：** 混合 score 公式 $`s=\sum_kr_k\nabla\log p_k`$（看权重如何消失）；标签幅度 $`\Vert\epsilon/\sigma\Vert\sim1/\sigma`$（定 $`\lambda`$ 与 $`\eta_i`$）。
+**推导起点：** 混合 score 公式 $`s=\sum_kr_k\nabla\log p_k`$（看权重如何消失）；标签幅度 $`\Vert\epsilon/\sigma\Vert\sim1/\sigma`$（定 $`\lambda(\sigma)`$ 与 $`\delta_i`$）。
 
 ## 6. 论文谱系与阅读指引
 
@@ -589,17 +592,17 @@ print((x.sum(1) < 0).float().mean())             # 0.2295
 | 年份 | 论文 | 分级 | 面对的问题 | 关键想法 | 关键公式 | 留下的问题 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2005 | Hyvärinen，*Estimation of Non-Normalized Statistical Models by Score Matching* | 应读 | 未归一化模型 $`q(x;\theta)/Z(\theta)`$ 无法做最大似然 | 匹配对数据的对数梯度，$`Z`$ 自动消失；分部积分消去未知的数据 score | 式 (2) 定义目标，定理 1 式 (3) 给出 $`\mathbb E[\partial_i\psi_i+\tfrac12\psi_i^2]`$ | 迹项需要二阶导，高维下太贵 → Vincent 2011、切片 score matching |
-| 2011 | Vincent，*A Connection Between Score Matching and Denoising Autoencoders* | 必读 | score matching 的二阶导代价；去噪自编码器缺少概率解释 | 改为匹配加噪分布的 score，回归目标换成条件核的 score，两者只差常数 | $`J_{\mathrm{ESM}q_\sigma}`$ 与 $`J_{\mathrm{DSM}q_\sigma}`$ 等价；DSM 目标 $`\tfrac12\mathbb E\Vert\psi(\tilde x;\theta)-(x-\tilde x)/\sigma^2\Vert^2`$ | 只用了一个小 $`\sigma`$，未用于生成 → NCSN |
-| 2019 | Song & Ermon，*Generative Modeling by Estimating Gradients of the Data Distribution*（NCSN） | 必读 | score matching 加 Langevin 在图像上生成失败 | 诊断出流形、低密度区、慢混合三个原因；多噪声水平的条件 score 网络与退火 Langevin | 式 (5)(6) 训练目标，$`\lambda(\sigma)=\sigma^2`$；算法 1 | 噪声水平与步长靠手调，高分辨率不稳，每张图 1000 次求值 → Song & Ermon 2020、DDPM、Score SDE |
-| 2020 | Song & Ermon，*Improved Techniques for Training Score-Based Generative Models* | 应读 | NCSN 在 $`64^2`$ 以上分辨率失败 | 从理论分析给出五条配置规则：$`\sigma_1`$、等比 $`\gamma`$、$`s_\theta(x,\sigma)=s_\theta(x)/\sigma`$、步长、EMA | 命题 1 式 (3)（$`\sigma_1`$ 与最大样本间距）；命题 3 式 (4)（选步长） | 仍是离散水平加逐级 Langevin → [06 章](06-sde-probability-flow.md)的 Score SDE 统一并取代 |
+| 2011 | Vincent，*A Connection Between Score Matching and Denoising Autoencoders* | 必读 | score matching 的二阶导代价；去噪自编码器缺少概率解释 | 改为匹配加噪分布的 score，回归目标换成条件核的 score，两者只差常数 | “Denoising Score Matching (DSM)” 小节：$`J_{\mathrm{ESM}q_\sigma}`$ 与 $`J_{\mathrm{DSM}q_\sigma}`$ 等价；DSM 目标 $`\tfrac12\mathbb E\Vert\psi(\tilde x;\theta)-(x-\tilde x)/\sigma^2\Vert^2`$ | 只用了一个小 $`\sigma`$，未用于生成 → NCSN |
+| 2019 | Song & Ermon，*Generative Modeling by Estimating Gradients of the Data Distribution*（NCSN） | 必读 | score matching 加 Langevin 在图像上生成失败 | 诊断出流形、低密度区、慢混合三个原因；多噪声水平的条件 score 网络与退火 Langevin | §4.2 式 (5)(6) 训练目标，$`\lambda(\sigma)=\sigma^2`$；§4.3 算法 1 | 噪声水平与步长靠手调，高分辨率不稳，每张图 1000 次求值 → Song & Ermon 2020、DDPM、Score SDE |
+| 2020 | Song & Ermon，*Improved Techniques for Training Score-Based Generative Models* | 应读 | NCSN 的配置在分辨率升高后失效（$`64^2`$ 人脸出现色偏，$`96^2`$ 以上结构全错） | 从理论分析给出五条配置规则：$`\sigma_1`$、等比 $`\gamma`$、$`s_\theta(x,\sigma)=s_\theta(x)/\sigma`$、步长、EMA | §3.1 命题 1 式 (3)（$`\sigma_1`$ 与样本间距）；§4 命题 3 式 (4)（选步数与步长） | 仍是离散水平加逐级 Langevin → [06 章](06-sde-probability-flow.md)的 Score SDE 统一并取代 |
 
 同期的另一条线（Sohl-Dickstein 2015 → DDPM 2020）从变分下界出发得到同样的噪声回归，见 [05 章](05-ddpm.md)；两条线在 [06 章](06-sde-probability-flow.md)汇合。
 
-“Tweedie 公式”的名字来自经验贝叶斯文献（Robbins 1956 归功于 M. C. K. Tweedie；Efron 2011 以此为题）。Vincent 2011 与 NCSN 原文都没有用这个名字，它在 Song & Ermon 2020 的去噪末步以及之后的扩散文献里才成为通称。
+“Tweedie 公式”的名字来自经验贝叶斯文献：Robbins（1956）最早发表这个公式，并把它归功于与 M. C. K. Tweedie 的通信；Efron（2011）以它为题讨论选择偏差。Vincent 2011 与 NCSN 原文都没有用这个名字；Song & Ermon 2020（§2.2）引 Efron 2011，把去噪末步称作 Tweedie's formula，此后它成为扩散文献里的通称。
 
 ### 6.2 必读：Vincent 2011
 
-本文在线版本本次无法打开核对，以下只给节名，不给公式编号。
+下面按小节标题定位。
 
 - **先读：** “Explicit Score Matching (ESM)”“Implicit Score Matching (ISM)”两小节，对应本章 §2；然后读 “Denoising Score Matching (DSM)” 小节，对应本章 §3.4。附录是 ESM 与 DSM 等价的证明，与 §3.4 的证明逐行对应，读完本章后应能不看附录自己写出。
 - **可先跳过：** 去噪自编码器与受限玻尔兹曼机能量函数的对应（“Linking Score Matching to the Denoising Autoencoder Objective”）。它是论文的原始动机，对理解扩散模型不是必需的。
@@ -608,30 +611,32 @@ print((x.sum(1) < 0).float().mean())             # 0.2295
 
 | Vincent 2011 | 本章 |
 | --- | --- |
-| $`x`$，$`\tilde x`$ | $`x_0`$，$`x_t`$（$`a=1`$） |
-| $`q_\sigma(\tilde x\mid x)`$，$`q_\sigma(\tilde x)`$ | $`p(x_t\mid x_0)`$，$`p_\sigma(x_t)`$ |
-| $`\psi(\tilde x;\theta)`$ | $`s_\theta(x_t)`$ |
+| $`x`$，$`\tilde x`$ | $`x_0`$，$`x_u`$（$`a=1`$） |
+| $`q_\sigma(\tilde x\mid x)`$，$`q_\sigma(\tilde x)`$ | $`p(x_u\mid x_0)`$，$`p_\sigma(x_u)`$ |
+| $`\psi(\tilde x;\theta)`$ | $`s_\theta(x_u)`$ |
 | $`(x-\tilde x)/\sigma^2`$ | $`-\epsilon/\sigma`$ |
 
 ### 6.3 必读：NCSN（arXiv:1907.05600）
 
-- **先读 §2**（Score-based generative modeling）：式 (1) 是隐式 score matching 目标（本章 §2.2），式 (2) 是去噪 score matching（§3.4），式 (4) 是 Langevin 更新（§4.1）。式 (3) 的切片 score matching 知道存在即可。
+- **先读 §2**（Score-based generative modeling）：§2.1 的式 (1) 是隐式 score matching 目标（本章 §2.2），式 (2) 是去噪 score matching（§3.4）；§2.2 的式 (4) 是 Langevin 更新（§4.1）。式 (3) 的切片 score matching 知道存在即可。
 - **精读 §3**（Challenges）：§3.1 流形假设与图 1；§3.2.1 低密度区 score 不准与图 2；§3.2.2 混合慢与图 3。本章 §5.1–5.3 及后两张图是这一节在本章例子上的复现；读原文时对照图 2、图 3。
-- **精读 §4**：§4.1 噪声水平的等比序列与条件网络；§4.2 式 (5)（单水平损失）与式 (6)（加权求和），以及选 $`\lambda(\sigma)=\sigma^2`$ 的那一段；§4.3 算法 1 与步长 $`\alpha_i=\epsilon\,\sigma_i^2/\sigma_L^2`$ 的信噪比论证。
-- **可先跳过：** §5 实验细节、附录 A 的网络结构（RefineNet 加条件 instance normalization，已被 U-Net 加时间嵌入取代，见 [12 章](12-architectures.md)）。记住配置即可：$`L=10`$，$`\sigma_1=1`$ 到 $`\sigma_{10}=0.01`$，$`T=100`$，$`\epsilon=2\times10^{-5}`$。
+- **精读 §4**：§4.1 噪声水平的等比序列与条件网络；§4.2 式 (5)（单水平损失）与式 (6)（加权求和），以及选 $`\lambda(\sigma)=\sigma^2`$ 的那一段；§4.3 算法 1 与步长 $`\alpha_i=\epsilon\,\sigma_i^2/\sigma_L^2`$ 的信噪比论证（本章 §5.4“步长的理由”）。
+- **可先跳过：** §5 实验细节、附录 A 的网络结构（RefineNet 加条件 instance normalization，已被 U-Net 加时间嵌入取代，见 [12 章](12-architectures.md)）。记住图像实验的配置即可：$`L=10`$，$`\sigma_1=1`$ 到 $`\sigma_{10}=0.01`$，每级 $`T=100`$ 步，$`\epsilon=2\times10^{-5}`$（论文的 $`T`$、$`\epsilon`$ 见下表）。
 - **符号对照：**
 
 | NCSN | 本章 |
 | --- | --- |
-| $`x`$，$`\tilde x`$，$`q_\sigma(\tilde x\mid x)`$ | $`x_0`$，$`x_t`$，$`p(x_t\mid x_0)`$ |
-| $`s_\theta(\tilde x,\sigma)`$ | $`s_\theta(x_t,\sigma)`$ |
-| 步长 $`\epsilon`$、$`\alpha_i`$，更新 $`x+\tfrac{\alpha_i}{2}s_\theta+\sqrt{\alpha_i}\,z`$ | 步长 $`\eta_i=\alpha_i/2`$，更新 $`x+\eta_is_\theta+\sqrt{2\eta_i}\,z`$；本章的 $`\epsilon`$ 只表示加噪用的高斯噪声 |
+| $`x`$，$`\tilde x`$，$`q_\sigma(\tilde x\mid x)`$ | $`x_0`$，$`x_u`$，$`p(x_u\mid x_0)`$ |
+| $`s_\theta(\tilde x,\sigma)`$ | $`s_\theta(x_u,\sigma)`$ |
+| 步长 $`\epsilon`$、$`\alpha_i=\epsilon\sigma_i^2/\sigma_L^2`$，更新 $`x+\tfrac{\alpha_i}{2}s_\theta+\sqrt{\alpha_i}\,z`$ | 步长 $`\delta_i=\alpha_i/2`$、$`\delta_L=\epsilon/2`$，更新 $`x+\delta_is_\theta+\sqrt{2\delta_i}\,z`$；本章的 $`\epsilon`$ 只表示加噪用的高斯噪声 |
+| 每级步数 $`T`$ | $`K`$（$`T`$ 留给 05 章的扩散步数） |
+| 单级损失 $`\ell(\theta;\sigma)`$ | $`J_{\mathrm{DSM}}(\theta;\sigma)`$（$`\ell`$ 在全书表示对数信噪比） |
 | $`\sigma_1>\cdots>\sigma_L`$ | 相同 |
 
 ### 6.4 应读
 
 - **Hyvärinen 2005**（JMLR 6:695–709）：读 §2 到定理 1（式 (1)–(4)）和附录里定理 1 的证明，就是本章 §2.2。§3.1 的高斯例子说明 score matching 估计在高斯族上与最大似然完全相同（本章练习 A）。记号：模型 score 写作 $`\psi(\xi;\theta)`$，数据 score 写作 $`\psi_x`$。
-- **Song & Ermon 2020**（arXiv:2006.09011）：读 §3.1–3.3（Technique 1–3）和 §4（Technique 4），对应本章 §5.6。它的 Langevin 写法是 $`x+\alpha s+\sqrt{2\alpha}\,z`$，与本章一致。
+- **Song & Ermon 2020**（arXiv:2006.09011）：读 §3.1–3.3（Technique 1–3）和 §4（Technique 4），对应本章 §5.6；§5 的 Technique 5 是对参数做指数滑动平均。它的 Langevin 写法是 $`x+\alpha s+\sqrt{2\alpha}\,z`$（式 (1)），步长 $`\alpha`$ 就是本章的 $`\delta`$。
 
 ## 7. 练习
 
@@ -651,43 +656,43 @@ $`J_{\mathrm{ISM}}=-1/v+\mathbb E[(x-\mu)^2]/(2v^2)`$。
 
 </details>
 
-**练习 B（推导）：两点数据的后验均值。** $`x_0\in\{-1,+1\}`$ 等概率，$`x_t=x_0+\sigma\epsilon`$。(1) 用贝叶斯公式直接求 $`\mathbb E[x_0\mid x_t]`$；(2) 求 $`\nabla\log p_\sigma(x_t)`$ 并用 Tweedie 公式核对。
+**练习 B（推导）：两点数据的后验均值。** $`x_0\in\{-1,+1\}`$ 等概率，$`x_u=x_0+\sigma\epsilon`$。(1) 用贝叶斯公式直接求 $`\mathbb E[x_0\mid x_u]`$；(2) 求 $`\nabla\log p_\sigma(x_u)`$ 并用 Tweedie 公式核对。
 
 <details><summary>提示与答案</summary>
 
 提示：后验概率之比等于两个高斯核之比，指数里的平方项相消。
 
-(1) 后验权重正比于 $`\exp(-(x_t\mp1)^2/(2\sigma^2))`$，约去公共因子后正比于 $`\exp(\pm x_t/\sigma^2)`$。
+(1) 后验权重正比于 $`\exp(-(x_u\mp1)^2/(2\sigma^2))`$，约去公共因子后正比于 $`\exp(\pm x_u/\sigma^2)`$。
 
-所以 $`\mathbb E[x_0\mid x_t]=\dfrac{e^{x_t/\sigma^2}-e^{-x_t/\sigma^2}}{e^{x_t/\sigma^2}+e^{-x_t/\sigma^2}}=\tanh(x_t/\sigma^2)`$。
+所以 $`\mathbb E[x_0\mid x_u]=\dfrac{e^{x_u/\sigma^2}-e^{-x_u/\sigma^2}}{e^{x_u/\sigma^2}+e^{-x_u/\sigma^2}}=\tanh(x_u/\sigma^2)`$。
 
-(2) 由 §1.3 的混合公式，score 是两个成分 score $`-(x_t\mp1)/\sigma^2`$ 按同样的后验权重平均，等于 $`(\tanh(x_t/\sigma^2)-x_t)/\sigma^2`$。
+(2) 由 §1.3 的混合公式，score 是两个成分 score $`-(x_u\mp1)/\sigma^2`$ 按同样的后验权重平均，等于 $`(\tanh(x_u/\sigma^2)-x_u)/\sigma^2`$。
 
-代入 Tweedie：$`x_t+\sigma^2\cdot(\tanh(x_t/\sigma^2)-x_t)/\sigma^2=\tanh(x_t/\sigma^2)`$，一致。
-
-</details>
-
-**练习 C（推导）：高斯数据的 Tweedie。** $`x_0\sim\mathcal N(0,\tau^2)`$，$`x_t=x_0+\sigma\epsilon`$。求 $`\mathbb E[x_0\mid x_t]`$，解释 $`\sigma\to0`$ 与 $`\sigma\to\infty`$ 两个极限。
-
-<details><summary>提示与答案</summary>
-
-提示：$`x_t`$ 的边缘分布是 $`\mathcal N(0,\tau^2+\sigma^2)`$。
-
-边缘 score 是 $`-x_t/(\tau^2+\sigma^2)`$。Tweedie 给出
-
-$`\mathbb E[x_0\mid x_t]=x_t-\dfrac{\sigma^2}{\tau^2+\sigma^2}x_t=\dfrac{\tau^2}{\tau^2+\sigma^2}\,x_t`$。
-
-$`\sigma\to0`$：系数趋于 1，观测几乎无噪声，直接相信 $`x_t`$。$`\sigma\to\infty`$：系数趋于 0，观测不含信息，退回先验均值 0。中间是按信噪比 $`\tau^2/\sigma^2`$ 向先验均值收缩，这正是 Wiener 滤波的增益。
+代入 Tweedie：$`x_u+\sigma^2\cdot(\tanh(x_u/\sigma^2)-x_u)/\sigma^2=\tanh(x_u/\sigma^2)`$，一致。
 
 </details>
 
-**练习 D（反事实）：噪声系数写错。** 把 Langevin 更新里的 $`\sqrt{2\eta}`$ 误写成 $`\sqrt{\eta}`$。对 $`p=\mathcal N(0,1)`$，链的平稳方差是多少？生成的图像会呈现什么现象？
+**练习 C（推导）：高斯数据的 Tweedie。** $`x_0\sim\mathcal N(0,\tau^2)`$，$`x_u=x_0+\sigma\epsilon`$。求 $`\mathbb E[x_0\mid x_u]`$，解释 $`\sigma\to0`$ 与 $`\sigma\to\infty`$ 两个极限。
 
 <details><summary>提示与答案</summary>
 
-提示：§4.2 的不动点公式里令 $`c^2=\eta`$。
+提示：$`x_u`$ 的边缘分布是 $`\mathcal N(0,\tau^2+\sigma^2)`$。
 
-$`v_\infty=\eta/(2\eta-\eta^2)=1/(2-\eta)\approx1/2`$。
+边缘 score 是 $`-x_u/(\tau^2+\sigma^2)`$。Tweedie 给出
+
+$`\mathbb E[x_0\mid x_u]=x_u-\dfrac{\sigma^2}{\tau^2+\sigma^2}x_u=\dfrac{\tau^2}{\tau^2+\sigma^2}\,x_u`$。
+
+$`\sigma\to0`$：系数趋于 1，观测几乎无噪声，直接相信 $`x_u`$。$`\sigma\to\infty`$：系数趋于 0，观测不含信息，退回先验均值 0。中间是按信噪比 $`\tau^2/\sigma^2`$ 向先验均值收缩，这正是 Wiener 滤波的增益。
+
+</details>
+
+**练习 D（反事实）：噪声系数写错。** 把 Langevin 更新里的 $`\sqrt{2\delta}`$ 误写成 $`\sqrt{\delta}`$。对 $`p=\mathcal N(0,1)`$，链的平稳方差是多少？生成的图像会呈现什么现象？
+
+<details><summary>提示与答案</summary>
+
+提示：§4.2 的不动点公式里令 $`c^2=\delta`$。
+
+$`v_\infty=\delta/(2\delta-\delta^2)=1/(2-\delta)\approx1/2`$。
 
 平稳分布的方差只有目标的一半：等价于从 $`p^2`$（重新归一化后）采样，分布被锐化。图像上表现为多样性下降、样本偏向高密度的“典型”模式。反过来，噪声系数偏大则方差偏大，样本带残余噪声。10 章的引导会有意利用“锐化”这一方向。
 
@@ -701,7 +706,7 @@ $`v_\infty=\eta/(2\eta-\eta^2)=1/(2-\eta)\approx1/2`$。
 
 问题不在网络，而在采样。两类在像素空间里是相距很远的峰，各自附近的 score 不含类别权重；链落入哪个峰由起点决定，之后几乎无法跨越低密度区。验证损失低只说明高密度区的 score 准，与此无关。
 
-把步数加大到实际可行的范围没有用，混合时间随峰间距指数增长。解决办法是多噪声水平加退火：在大噪声下两类融成一团，比例在那里被正确分配。
+把步数加大到实际可行的范围没有用，换峰的等待时间随峰间距的平方指数增长（§5.3）。解决办法是多噪声水平加退火：在大噪声下两类融成一团，比例在那里被正确分配。
 
 </details>
 
@@ -709,21 +714,21 @@ $`v_\infty=\eta/(2\eta-\eta^2)=1/(2-\eta)\approx1/2`$。
 
 <details><summary>提示与答案</summary>
 
-提示：估计 $`\ell(\theta;\sigma)`$ 在初始化附近的量级。
+提示：估计 $`J_{\mathrm{DSM}}(\theta;\sigma)`$ 在初始化附近的量级。
 
-$`\ell(\theta;\sigma)`$ 的量级是 $`D/(2\sigma^2)`$，$`\sigma=0.01`$ 的一项比 $`\sigma=1`$ 的一项大 $`10^4`$ 倍，梯度几乎全部来自最小的几个噪声水平。
+$`J_{\mathrm{DSM}}(\theta;\sigma)`$ 的量级是 $`D/(2\sigma^2)`$，$`\sigma=0.01`$ 的一项比 $`\sigma=1`$ 的一项大 $`10^4`$ 倍，梯度几乎全部来自最小的几个噪声水平。
 
 大噪声水平的 score 学不好，而退火 Langevin 恰恰在大噪声阶段决定全局结构和模式比例。结果是局部纹理清晰、全局结构和多样性差。
 
 </details>
 
-**练习 G（推导）：换成 DDPM 的系数。** 取 $`a=\sqrt{\bar\alpha_t}`$、$`b=\sqrt{1-\bar\alpha_t}`$。用 $`\mathbb E[\epsilon\mid x_t]`$ 写出 score 和 $`\mathbb E[x_0\mid x_t]`$。
+**练习 G（推导）：换成 DDPM 的系数。** 取 $`a=\sqrt{\bar\alpha_t}`$、$`b=\sqrt{1-\bar\alpha_t}`$，带噪变量按 05 章的离散记号写成 $`x_t`$，边缘分布写成 $`q_t`$。用 $`\mathbb E[\epsilon\mid x_t]`$ 写出 score 和 $`\mathbb E[x_0\mid x_t]`$。
 
 <details><summary>提示与答案</summary>
 
 提示：直接代入 §3.3 的两个式子。
 
-$`\nabla\log p_t(x_t)=-\mathbb E[\epsilon\mid x_t]/\sqrt{1-\bar\alpha_t}`$。
+$`\nabla\log q_t(x_t)=-\mathbb E[\epsilon\mid x_t]/\sqrt{1-\bar\alpha_t}`$。
 
 $`\mathbb E[x_0\mid x_t]=\big(x_t-\sqrt{1-\bar\alpha_t}\,\mathbb E[\epsilon\mid x_t]\big)/\sqrt{\bar\alpha_t}`$。
 
@@ -739,31 +744,33 @@ $`\mathbb E[x_0\mid x_t]=\big(x_t-\sqrt{1-\bar\alpha_t}\,\mathbb E[\epsilon\mid 
 | --- | --- |
 | $`p=q/Z`$，取对数再对 $`x`$ 求梯度 | score 不含 $`Z`$；高斯的 score 是 $`-(x-\mu)/\sigma^2`$；混合的 score 是成分 score 的后验加权平均 |
 | 展开 $`\tfrac12\int p\,(s_\theta-(\log p)')^2dx`$，交叉项用 $`p(\log p)'=p'`$ | 分部积分 → $`\mathbb E[\mathrm{tr}(\nabla s_\theta)+\tfrac12\Vert s_\theta\Vert^2]+\text{常数}`$；迹项要 $`D`$ 次反传 |
-| $`p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,\mathcal N(x_t;a x_0,b^2I)\,dx_0`$，对 $`x_t`$ 求梯度、除以 $`p_t`$ | $`\nabla\log p_t=\mathbb E[\nabla\log p(x_t\mid x_0)\mid x_t]`$ → Tweedie：$`\mathbb E[x_0\mid x_t]=(x_t+b^2\nabla\log p_t)/a`$，$`\nabla\log p_t=-\mathbb E[\epsilon\mid x_t]/b`$ |
+| $`p_u(x_u)=\int p_{\mathrm{data}}(x_0)\,\mathcal N(x_u;a x_0,b^2I)\,dx_0`$，对 $`x_u`$ 求梯度、除以 $`p_u`$ | $`\nabla\log p_u=\mathbb E[\nabla\log p(x_u\mid x_0)\mid x_u]`$ → Tweedie：$`\mathbb E[x_0\mid x_u]=(x_u+b^2\nabla\log p_u)/a`$，$`\nabla\log p_u=-\mathbb E[\epsilon\mid x_u]/b`$ |
 | 展开 $`J_{\mathrm{ESM}}`$ 与 $`J_{\mathrm{DSM}}`$ 的平方，比较交叉项 | 两者只差常数；等价说法：均方回归的最优解是标签的条件均值 |
-| 对 $`\mathcal N(0,1)`$：$`x'=(1-\eta)x+c\,z`$，写方差递推 | $`c^2=2\eta`$；有限步长的平稳方差 $`1/(1-\eta/2)`$；一般情形 $`p\,s=\nabla p`$ 使漂移流与扩散流相消 |
+| 对 $`\mathcal N(0,1)`$：$`x'=(1-\delta)x+c\,z`$，写方差递推 | $`c^2=2\delta`$；有限步长的平稳方差 $`1/(1-\delta/2)`$；一般情形 $`p\,s=\nabla p`$ 使漂移流与扩散流相消 |
 | 在某个峰附近 $`r_k\approx1`$ | 权重从 score 里消失 → Langevin 采不对峰间比例；损失按 $`p`$ 加权 → 低密度区学不准 |
-| 标签 $`-\epsilon/\sigma`$ 的幅度 $`\sim1/\sigma`$ | $`\lambda(\sigma)=\sigma^2`$ 使损失变成噪声预测的均方误差；步长 $`\eta_i\propto\sigma_i^2`$ |
+| 标签 $`-\epsilon/\sigma`$ 的幅度 $`\sim1/\sigma`$ | $`\lambda(\sigma)=\sigma^2`$ 使损失变成噪声预测的均方误差；步长 $`\delta_i\propto\sigma_i^2`$ |
 
 ## 一段话总结
 
-score $`\nabla_x\log p`$ 是不含归一化常数的分布描述。它可以只用样本来学：score matching 用分部积分消去未知的数据 score，但要算 Jacobian 的迹；去噪 score matching 改学加噪分布的 score，回归标签是高斯核的 score $`-\epsilon/b`$，其条件均值恰是边缘 score，于是训练只是一次带噪标签的均方回归。同一个条件期望给出 Tweedie 公式：score、后验均值 $`\mathbb E[x_0\mid x_t]`$、后验噪声 $`\mathbb E[\epsilon\mid x_t]`$ 三者线性互换，最优去噪器就是后验均值。有了 score，Langevin 动力学用“梯度上升加 $`\sqrt{2\eta}`$ 噪声”采样。只用一个小噪声水平会失败：低密度区 score 学不准，峰之间的权重不在局部 score 里、链也翻不过去。NCSN 用一列从大到小的噪声水平同时训练、逐级退火采样，解决了这两个问题，也第一次给出了“从噪声到数据的一列分布，由 score 刻画”这条路径。05 章把这列分布组织成马尔可夫链，06 章把它连续化。
+score $`\nabla_x\log p`$ 是不含归一化常数的分布描述。它可以只用样本来学：score matching 用分部积分消去未知的数据 score，但要算 Jacobian 的迹；去噪 score matching 改学加噪分布的 score，回归标签是高斯核的 score $`-\epsilon/b`$，其条件均值恰是边缘 score，于是训练只是一次带噪标签的均方回归。同一个条件期望给出 Tweedie 公式：score、后验均值 $`\mathbb E[x_0\mid x_u]`$、后验噪声 $`\mathbb E[\epsilon\mid x_u]`$ 三者线性互换，最优去噪器就是后验均值。有了 score，Langevin 动力学用“梯度上升加 $`\sqrt{2\delta}`$ 噪声”采样。只用一个小噪声水平会失败：低密度区 score 学不准，峰之间的权重不在局部 score 里、链也翻不过去。NCSN 用一列从大到小的噪声水平同时训练、逐级退火采样，解决了这两个问题，也第一次给出了“从噪声到数据的一列分布，由 score 刻画”这条路径。05 章把这列分布组织成马尔可夫链，06 章把它连续化。
 
 ## 延伸
 
 - **切片 score matching。** 用随机投影 $`v^\top\nabla s_\theta v`$ 估计迹，保留“学的是未加噪分布的 score”这一性质，代价是二阶导。Song et al., [arXiv:1905.07088](https://arxiv.org/abs/1905.07088)。
-- **Tweedie 的二阶版本。** 对 §3.2 的恒等式再求一次导，可得后验协方差 $`\mathrm{Cov}(x_0\mid x_t)=\tfrac{b^2}{a^2}\big(I+b^2\nabla^2\log p_t(x_t)\big)`$：score 的 Jacobian 给出去噪的不确定度。
+- **Tweedie 的二阶版本。** 对 §3.2 的恒等式再求一次导，可得后验协方差 $`\mathrm{Cov}(x_0\mid x_u)=\tfrac{b^2}{a^2}\big(I+b^2\nabla^2\log p_u(x_u)\big)`$：score 的 Jacobian 给出去噪的不确定度。
 - **本仓库的延伸阅读。** [扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)在连续时间的高斯路径上重做本章 §3 的换算，并接到概率流 ODE；旧版[扩散章](../chapters/02-diffusion.md)有二维 DDPM 实验，可在学完 05 章后运行。
 
 ## 来源
 
-六张图由 `scripts/figures/book04_figures.py` 生成（CPU，固定种子，约 10 秒）；正文代码块均在同一环境运行过，注释中的数字是实际输出。§5.2 的表格与 §5.4 的比例来自该脚本的打印结果。
+六张图由 `scripts/figures/book04_figures.py` 生成（CPU，固定种子，约 10 秒）；§3.4、§4.1、§5.2、§5.4 的实测数字是该脚本的打印结果，代码块注释里的数字是该代码块在同一环境（PyTorch CPU，种子 0）的输出。
 
 - A. Hyvärinen, *Estimation of Non-Normalized Statistical Models by Score Matching*, JMLR 6:695–709, 2005，[PDF](https://www.jmlr.org/papers/volume6/hyvarinen05a/hyvarinen05a.pdf)。§2 式 (1)–(4)、定理 1。
 - P. Vincent, *A Connection Between Score Matching and Denoising Autoencoders*, Neural Computation 23(7):1661–1674, 2011，[DOI 10.1162/NECO_a_00142](https://doi.org/10.1162/NECO_a_00142)。
 - Y. Song & S. Ermon, *Generative Modeling by Estimating Gradients of the Data Distribution*, NeurIPS 2019，[arXiv:1907.05600](https://arxiv.org/abs/1907.05600)。§2 式 (1)(2)(4)，§3，§4 式 (5)(6) 与算法 1。
-- Y. Song & S. Ermon, *Improved Techniques for Training Score-Based Generative Models*, NeurIPS 2020，[arXiv:2006.09011](https://arxiv.org/abs/2006.09011)。§3 Technique 1–3，§4 Technique 4，算法 1。
+- Y. Song & S. Ermon, *Improved Techniques for Training Score-Based Generative Models*, NeurIPS 2020，[arXiv:2006.09011](https://arxiv.org/abs/2006.09011)。§2.2（去噪末步），§3 Technique 1–3，§4 Technique 4，算法 1。
 - Y. Song, S. Garg, J. Shi & S. Ermon, *Sliced Score Matching*, UAI 2019，[arXiv:1905.07088](https://arxiv.org/abs/1905.07088)。
+- H. Robbins, *An Empirical Bayes Approach to Statistics*, Proc. Third Berkeley Symposium on Mathematical Statistics and Probability, vol. 1, 157–163, 1956。
+- A. Jolicoeur-Martineau, R. Piché-Taillefer, R. Tachet des Combes & I. Mitliagkas, *Adversarial Score Matching and Improved Sampling for Image Generation*, 2020，[arXiv:2009.05475](https://arxiv.org/abs/2009.05475)。
 - B. Efron, *Tweedie's Formula and Selection Bias*, JASA 106(496):1602–1614, 2011，[DOI 10.1198/jasa.2011.tm11181](https://doi.org/10.1198/jasa.2011.tm11181)。
 
 下一章：[05 DDPM](05-ddpm.md)。

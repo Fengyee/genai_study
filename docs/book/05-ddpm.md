@@ -34,7 +34,7 @@ DDPM（Denoising Diffusion Probabilistic Models）用一个潜变量模型补上
 
 [06 章](06-sde-probability-flow.md)让 $`T\to\infty`$，把这条链认作一个 SDE；[07 章](07-flow-matching.md)换成速度场刻画同一类路径；[08 章](08-parameterization-weighting.md)系统比较 ε、$`x_0`$、v 等预测目标；[09 章](09-samplers.md)把 $`T`$ 次调用压到几十次。本章只在 DDPM 自己的离散设定里把定义、训练、采样三件事推完整。
 
-全章的二维例子用同一份设定：数据是半径 2 的圆上八个高斯团（各团标准差 0.08），噪声日程是 $`T=100`$、$`\beta_t`$ 从 $`10^{-4}`$ 线性增到 $`0.1`$ 的 toy 日程；图像上的标准设定（$`T=1000`$，$`\beta_t`$ 从 $`10^{-4}`$ 到 $`0.02`$）在讨论权重和日程时单独使用，并在图中标明。
+全章的二维例子用同一份设定：数据是半径 2 的圆上八个高斯团（各团标准差 0.08），噪声日程是 $`T=100`$、$`\beta_t`$ 从 $`10^{-4}`$ 线性增到 $`0.1`$ 的 toy 日程；图像上的标准设定（DDPM 论文的 $`T=1000`$，$`\beta_t`$ 从 $`10^{-4}`$ 线性增到 $`0.02`$，下文称 DDPM 日程）只在 §6.4 的权重图和 §8 的方差、日程图里使用。正文里出现的具体步数（如 $`t=30`$）凡未注明 $`T=1000`$ 的，都指 toy 日程。
 
 ## 2. 正向过程
 
@@ -58,7 +58,7 @@ x_t=\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\quad \epsilon\sim\
 
 ![二维八高斯数据在 t=0、5、15、30、100 五个时刻的正向加噪结果：t=5 时八个团略微变胖，t=15 时相邻团开始接触，t=30 时团已混在一起但仍能看出环形，t=100 时与标准高斯无法区分](../assets/book05-forward.png)
 
-图中同一批数据点配同一份噪声，只改变 $`t`$。颜色标记每个点来自哪个模式，虚线圆的半径是 $`2\sqrt{\bar\alpha_t}`$，即模式中心被缩到的位置。$`t=30`$ 时信噪比 $`\bar\alpha_t/(1-\bar\alpha_t)=1.8`$，颜色已经大面积交叠：看到一个 $`x_{30}`$，无法确定它来自哪个模式。这个“一个 $`x_t`$ 对应多个可能的 $`x_0`$”的事实贯穿后面所有推导。
+图中同一批数据点配同一份噪声，只改变 $`t`$。颜色标记每个点来自哪个模式，虚线圆的半径是 $`2\sqrt{\bar\alpha_t}`$，即模式中心被缩到的位置。toy 日程下 $`t=30`$ 时信噪比 $`\bar\alpha_t/(1-\bar\alpha_t)=1.8`$，颜色已经大面积交叠：看到一个 $`x_{30}`$，无法确定它来自哪个模式。这个“一个 $`x_t`$ 对应多个可能的 $`x_0`$”的事实贯穿后面所有推导。
 
 ### 2.2 两个要分清的分布
 
@@ -90,6 +90,8 @@ q(x_{t-1}\mid x_t)=\frac{q(x_t\mid x_{t-1})\,q_{t-1}(x_{t-1})}{q_t(x_t)} ,
 
 ![一维示意。左（t=5）：由 x0 预测的高斯与由 xt 回推的高斯同样窄，后验均值落在两者中间偏 xt 一侧，x0 一侧权重 0.39。中（t=60）：由 x0 预测的高斯很宽，后验几乎与 xt 回推的高斯重合，x0 权重 0.07。右：x0 一侧权重随 t 增大从 0.9 降到 0.1 以下，方差比从 0.1 升到 1](../assets/book05-posterior.png)
 
+图用 toy 日程（$`T=100`$）。左、中两格是同一个 $`x_0`$ 在 $`t=5`$ 与 $`t=60`$ 的三条密度：由 $`x_0`$ 往前推的、由 $`x_t`$ 往回推的、两者相乘归一化后的后验。右格的“$`x_0`$ 一侧权重”就是下面推出的 $`w_t=\beta_t/(1-\bar\alpha_t)`$。
+
 ### 3.3 推导：配方
 
 **第一步，贝叶斯公式加马尔可夫性。** 在给定 $`x_0`$ 的条件下对 $`x_{t-1}`$ 和 $`x_t`$ 用贝叶斯公式：
@@ -107,23 +109,23 @@ q(x_{t-1}\mid x_t,x_0)=\frac{q(x_t\mid x_{t-1},x_0)\,q(x_{t-1}\mid x_0)}{q(x_t\m
 \log q(x_{t-1}\mid x_t,x_0)=-\frac{\Vert x_t-\sqrt{\alpha_t}\,x_{t-1}\Vert^2}{2\beta_t}-\frac{\Vert x_{t-1}-\sqrt{\bar\alpha_{t-1}}\,x_0\Vert^2}{2(1-\bar\alpha_{t-1})}+\text{常数}.
 ```
 
-**第三步，展开平方，按 $`x_{t-1}`$ 的二次项和一次项整理。** 展开 $`\Vert a-b\Vert^2=\Vert a\Vert^2-2a^\top b+\Vert b\Vert^2`$，不含 $`x_{t-1}`$ 的项并入常数：
+**第三步，展开平方，按 $`x_{t-1}`$ 的二次项和一次项整理。** 两个平方各自按 $`\Vert y-z\Vert^2=\Vert y\Vert^2-2y^\top z+\Vert z\Vert^2`$ 展开：第一个给出 $`\frac{\alpha_t}{\beta_t}\Vert x_{t-1}\Vert^2-\frac{2\sqrt{\alpha_t}}{\beta_t}x_t^\top x_{t-1}`$，第二个给出 $`\frac{1}{1-\bar\alpha_{t-1}}\Vert x_{t-1}\Vert^2-\frac{2\sqrt{\bar\alpha_{t-1}}}{1-\bar\alpha_{t-1}}x_0^\top x_{t-1}`$，不含 $`x_{t-1}`$ 的项并入常数。合并同类项：
 
 ```math
-\log q(x_{t-1}\mid x_t,x_0)=-\frac12\Bigg[\underbrace{\Big(\frac{\alpha_t}{\beta_t}+\frac{1}{1-\bar\alpha_{t-1}}\Big)}_{\text{精度 }\lambda}\Vert x_{t-1}\Vert^2-2\underbrace{\Big(\frac{\sqrt{\alpha_t}}{\beta_t}x_t+\frac{\sqrt{\bar\alpha_{t-1}}}{1-\bar\alpha_{t-1}}x_0\Big)}_{\text{一次项系数 }h}{}^{\!\top}x_{t-1}\Bigg]+\text{常数}.
+\log q(x_{t-1}\mid x_t,x_0)=-\frac12\Bigg[\underbrace{\Big(\frac{\alpha_t}{\beta_t}+\frac{1}{1-\bar\alpha_{t-1}}\Big)}_{\text{精度 }\kappa}\Vert x_{t-1}\Vert^2-2\underbrace{\Big(\frac{\sqrt{\alpha_t}}{\beta_t}x_t+\frac{\sqrt{\bar\alpha_{t-1}}}{1-\bar\alpha_{t-1}}x_0\Big)}_{\text{一次项系数 }h}{}^{\!\top}x_{t-1}\Bigg]+\text{常数}.
 ```
 
-**第四步，对照高斯的标准形。** 高斯 $`\mathcal N(\mu,\lambda^{-1}I)`$ 的对数密度是 $`-\frac{\lambda}{2}\Vert x-\mu\Vert^2+\text{常数}=-\frac12\big[\lambda\Vert x\Vert^2-2(\lambda\mu)^\top x\big]+\text{常数}`$。指数是 $`x_{t-1}`$ 的二次函数且二次项系数为负，所以后验是高斯；对照得方差 $`=1/\lambda`$，均值 $`=h/\lambda`$。
+**第四步，对照高斯的标准形。** 高斯 $`\mathcal N(\mu,\kappa^{-1}I)`$ 的对数密度是 $`-\frac{\kappa}{2}\Vert x-\mu\Vert^2+\text{常数}=-\frac12\big[\kappa\Vert x\Vert^2-2(\kappa\mu)^\top x\big]+\text{常数}`$（$`\kappa`$ 是精度，即方差的倒数，本节局部使用）。上一步的指数是 $`x_{t-1}`$ 的二次函数且二次项系数为负，所以后验是高斯；对照二次项与一次项得方差 $`=1/\kappa`$，均值 $`=h/\kappa`$。
 
 **第五步，化简精度。** 通分，并用 $`\alpha_t(1-\bar\alpha_{t-1})+\beta_t=\alpha_t-\bar\alpha_t+1-\alpha_t=1-\bar\alpha_t`$（其中 $`\alpha_t\bar\alpha_{t-1}=\bar\alpha_t`$，$`\beta_t=1-\alpha_t`$）：
 
 ```math
-\lambda=\frac{\alpha_t(1-\bar\alpha_{t-1})+\beta_t}{\beta_t(1-\bar\alpha_{t-1})}=\frac{1-\bar\alpha_t}{\beta_t(1-\bar\alpha_{t-1})}
+\kappa=\frac{\alpha_t(1-\bar\alpha_{t-1})+\beta_t}{\beta_t(1-\bar\alpha_{t-1})}=\frac{1-\bar\alpha_t}{\beta_t(1-\bar\alpha_{t-1})}
 \quad\Longrightarrow\quad
-\tilde\beta_t:=\frac1\lambda=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\,\beta_t .
+\tilde\beta_t:=\frac1\kappa=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\,\beta_t .
 ```
 
-**第六步，均值。** $`\tilde\mu_t=h/\lambda=\tilde\beta_t\,h`$，逐项乘开：
+**第六步，均值。** $`\tilde\mu_t=h/\kappa=\tilde\beta_t\,h`$。把 $`\tilde\beta_t`$ 乘进 $`h`$ 的两项，$`x_0`$ 一项里 $`(1-\bar\alpha_{t-1})`$ 约掉，$`x_t`$ 一项里 $`\beta_t`$ 约掉：
 
 ```math
 \tilde\mu_t(x_t,x_0)=\frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1-\bar\alpha_t}\,x_0+\frac{\sqrt{\alpha_t}\,(1-\bar\alpha_{t-1})}{1-\bar\alpha_t}\,x_t .
@@ -146,9 +148,9 @@ q(x_{t-1}\mid x_t,x_0)=\mathcal N\big(x_{t-1};\ \tilde\mu_t(x_t,x_0),\ \tilde\be
 
 **端点。** $`t=1`$ 时 $`\bar\alpha_0=1`$，$`\tilde\beta_1=0`$，$`\tilde\mu_1=x_0`$：已知 $`x_0`$ 时 $`x_0`$ 没有不确定性。
 
-### 3.4 代码：采样检查后验
+### 3.4 代码：后验的均值与方差
 
-从 $`x_0`$ 正向采 $`(x_{t-1},x_t)`$，检查残差 $`x_{t-1}-\tilde\mu_t(x_t,x_0)`$ 的均值为 0、方差为 $`\tilde\beta_t`$、与 $`x_t`$ 不相关：
+从 $`x_0`$ 正向采 $`(x_{t-1},x_t)`$（toy 日程，$`t=30`$），看残差 $`x_{t-1}-\tilde\mu_t(x_t,x_0)`$ 的均值为 0、方差为 $`\tilde\beta_t`$、与 $`x_t`$ 不相关：
 
 ```python
 import torch
@@ -186,7 +188,15 @@ p_\theta(x_{0:T})=p(x_T)\prod_{t=1}^T p_\theta(x_{t-1}\mid x_t).
 
 真实的反向条件 $`q(x_{t-1}\mid x_t)`$ 是对所有可能的 $`x_0`$ 平均后的结果，一般是多峰的。DDPM 敢用单个高斯去拟合它，靠的是**每步噪声很小**。
 
-论证：$`q(x_{t-1}\mid x_t)\propto q(x_t\mid x_{t-1})\,q_{t-1}(x_{t-1})`$。第一个因子作为 $`x_{t-1}`$ 的函数是宽度约 $`\sqrt{\beta_t}`$ 的窄高斯，集中在 $`x_t/\sqrt{\alpha_t}`$ 附近。只要 $`\log q_{t-1}`$ 在这个窄窗口内近似线性，即 $`\log q_{t-1}(x_{t-1})\approx\log q_{t-1}(x_t)+\nabla\log q_{t-1}(x_t)^\top(x_{t-1}-x_t)`$，乘积的指数就是“二次项 + 一次项”，仍是高斯：窄高斯乘一个指数线性因子，方差不变（约 $`\beta_t`$），均值沿 $`\nabla\log q`$ 方向平移 $`\beta_t\nabla\log q`$。也就是
+论证：$`q(x_{t-1}\mid x_t)\propto q(x_t\mid x_{t-1})\,q_{t-1}(x_{t-1})`$。
+
+**第一个因子是窄高斯。** 把 $`q(x_t\mid x_{t-1})\propto\exp\big(-\Vert x_t-\sqrt{\alpha_t}x_{t-1}\Vert^2/(2\beta_t)\big)`$ 看成 $`x_{t-1}`$ 的函数，提出 $`\sqrt{\alpha_t}`$：它正比于 $`\exp\big(-\Vert x_{t-1}-m\Vert^2/(2v)\big)`$，中心 $`m=x_t/\sqrt{\alpha_t}`$，方差 $`v=\beta_t/\alpha_t`$。
+
+**第二个因子在窄窗口内近似指数线性。** 窗口宽度只有 $`\sqrt v`$，在窗口内对 $`\log q_{t-1}`$ 做一阶展开：$`\log q_{t-1}(x_{t-1})\approx\log q_{t-1}(x_t)+g^\top(x_{t-1}-x_t)`$，$`g=\nabla\log q_{t-1}(x_t)`$。
+
+**相乘后配方。** 指数是 $`-\Vert x_{t-1}-m\Vert^2/(2v)+g^\top x_{t-1}`$。展开验证 $`-\Vert x-m\Vert^2/(2v)+g^\top x=-\Vert x-(m+vg)\Vert^2/(2v)+\text{常数}`$：两边 $`x`$ 的二次项都是 $`-\Vert x\Vert^2/(2v)`$，一次项都是 $`(m/v+g)^\top x`$。所以乘积仍是高斯，方差不变（$`v`$），均值平移 $`vg`$。
+
+保留到 $`\beta_t`$ 的一阶：$`v=\beta_t/\alpha_t\approx\beta_t`$，相邻两步的边缘几乎相同，$`g\approx\nabla\log q_t(x_t)`$。于是
 
 ```math
 q(x_{t-1}\mid x_t)\approx\mathcal N\big(x_{t-1};\ x_t/\sqrt{\alpha_t}+\beta_t\nabla\log q_t(x_t),\ \beta_t I\big)\qquad(\beta_t\ \text{小}).
@@ -287,25 +297,31 @@ L(x_0)=\underbrace{D_{\mathrm{KL}}\big(q(x_T\mid x_0)\,\Vert\,p(x_T)\big)}_{L_T}
 
 ### 5.6 $`L_T`$ 有多大
 
-两个各向同性高斯之间的 KL 后面还要用，这里推一次。设 $`q=\mathcal N(\mu_1,\sigma_1^2I)`$，$`p=\mathcal N(\mu_2,\sigma_2^2I)`$，维数 $`D`$。$`\log q(x)-\log p(x)=-\frac D2\log\frac{\sigma_1^2}{\sigma_2^2}-\frac{\Vert x-\mu_1\Vert^2}{2\sigma_1^2}+\frac{\Vert x-\mu_2\Vert^2}{2\sigma_2^2}`$。在 $`q`$ 下取期望，用 $`\mathbb E_q\Vert x-\mu_1\Vert^2=D\sigma_1^2`$ 和 $`\mathbb E_q\Vert x-\mu_2\Vert^2=D\sigma_1^2+\Vert\mu_1-\mu_2\Vert^2`$（偏差-方差分解，交叉项期望为零）：
+两个各向同性高斯之间的 KL 后面还要用，这里推一次。设 $`q=\mathcal N(m_q,v_qI)`$，$`p=\mathcal N(m_p,v_pI)`$，维数 $`D`$。两个对数密度相减，$`(2\pi)^{-D/2}`$ 抵消：
 
 ```math
-D_{\mathrm{KL}}\big(\mathcal N(\mu_1,\sigma_1^2I)\,\Vert\,\mathcal N(\mu_2,\sigma_2^2I)\big)=\frac{\Vert\mu_1-\mu_2\Vert^2}{2\sigma_2^2}+\frac D2\left(\frac{\sigma_1^2}{\sigma_2^2}-1-\log\frac{\sigma_1^2}{\sigma_2^2}\right).
+\log q(x)-\log p(x)=-\frac D2\log\frac{v_q}{v_p}-\frac{\Vert x-m_q\Vert^2}{2v_q}+\frac{\Vert x-m_p\Vert^2}{2v_p}.
 ```
 
-第一项管均值差，第二项管方差比（方差相等时为零）。对 $`L_T`$ 取 $`\mu_1=\sqrt{\bar\alpha_T}x_0`$、$`\sigma_1^2=1-\bar\alpha_T`$、$`\mu_2=0`$、$`\sigma_2^2=1`$：
+在 $`q`$ 下取期望。$`\mathbb E_q\Vert x-m_q\Vert^2=Dv_q`$（$`D`$ 个坐标各贡献方差 $`v_q`$）；$`\mathbb E_q\Vert x-m_p\Vert^2=\mathbb E_q\Vert (x-m_q)+(m_q-m_p)\Vert^2=Dv_q+\Vert m_q-m_p\Vert^2`$（交叉项因 $`\mathbb E_q[x-m_q]=0`$ 消失）。代入：
+
+```math
+D_{\mathrm{KL}}\big(\mathcal N(m_q,v_qI)\,\Vert\,\mathcal N(m_p,v_pI)\big)=\frac{\Vert m_q-m_p\Vert^2}{2v_p}+\frac D2\left(\frac{v_q}{v_p}-1-\log\frac{v_q}{v_p}\right).
+```
+
+第一项管均值差，第二项管方差比（方差相等时为零）。对 $`L_T`$ 取 $`m_q=\sqrt{\bar\alpha_T}x_0`$、$`v_q=1-\bar\alpha_T`$、$`m_p=0`$、$`v_p=1`$：
 
 ```math
 L_T=\frac12\Big[\bar\alpha_T\Vert x_0\Vert^2-D\,\bar\alpha_T-D\log(1-\bar\alpha_T)\Big].
 ```
 
-toy 设定下 $`\bar\alpha_T=0.0056`$、$`\Vert x_0\Vert^2\approx4`$、$`D=2`$，$`L_T\approx0.011`$ nat，可以忽略。$`L_T`$ 不小时（日程太短，或数据没归一化使 $`\bar\alpha_T\Vert x_0\Vert^2`$ 很大），采样起点 $`\mathcal N(0,I)`$ 与训练时见到的 $`x_T`$ 分布对不上，这部分差距训练补不回来。
+toy 日程下 $`\bar\alpha_T=0.0056`$、$`\Vert x_0\Vert^2\approx4`$、$`D=2`$，$`L_T\approx0.011`$ nat，可以忽略。$`L_T`$ 不小时（日程太短，或数据没归一化使 $`\bar\alpha_T\Vert x_0\Vert^2`$ 很大），采样起点 $`\mathcal N(0,I)`$ 与训练时见到的 $`x_T`$ 分布对不上，这部分差距训练补不回来。
 
 ## 6. 从 KL 到噪声回归
 
 ### 6.1 KL 化为均值的平方误差
 
-$`L_{t-1}`$ 中两个分布是 $`q(x_{t-1}\mid x_t,x_0)=\mathcal N(\tilde\mu_t,\tilde\beta_tI)`$ 和 $`p_\theta(x_{t-1}\mid x_t)=\mathcal N(\mu_\theta,\sigma_t^2I)`$。套 §5.6 的公式：
+$`L_{t-1}`$ 中两个分布是 $`q(x_{t-1}\mid x_t,x_0)=\mathcal N(\tilde\mu_t,\tilde\beta_tI)`$ 和 $`p_\theta(x_{t-1}\mid x_t)=\mathcal N(\mu_\theta,\sigma_t^2I)`$。套 §5.6 的公式（$`m_q=\tilde\mu_t`$、$`v_q=\tilde\beta_t`$、$`m_p=\mu_\theta`$、$`v_p=\sigma_t^2`$）：
 
 ```math
 L_{t-1}=\mathbb E_{q(x_t\mid x_0)}\!\left[\frac{1}{2\sigma_t^2}\big\Vert\tilde\mu_t(x_t,x_0)-\mu_\theta(x_t,t)\big\Vert^2\right]+C_t,\qquad
@@ -335,12 +351,12 @@ $`x_t`$ 是网络的输入，已知；后验均值里唯一未知的是 $`\epsil
 两式相减，$`x_t`$ 项抵消：$`\tilde\mu_t-\mu_\theta=\frac{\beta_t}{\sqrt{\alpha_t}\sqrt{1-\bar\alpha_t}}(\epsilon_\theta-\epsilon)`$。代入 §6.1：
 
 ```math
-L_{t-1}=\mathbb E_{\epsilon}\!\left[\underbrace{\frac{\beta_t^2}{2\sigma_t^2\,\alpha_t\,(1-\bar\alpha_t)}}_{\text{权重 }\gamma_t}\,\big\Vert\epsilon-\epsilon_\theta\big(\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\ t\big)\big\Vert^2\right]+C_t .
+L_{t-1}=\mathbb E_{\epsilon}\!\left[\underbrace{\frac{\beta_t^2}{2\sigma_t^2\,\alpha_t\,(1-\bar\alpha_t)}}_{\text{权重 }\lambda_t}\,\big\Vert\epsilon-\epsilon_\theta\big(\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\ t\big)\big\Vert^2\right]+C_t .
 ```
 
 **直觉：** ELBO 的每一项就是“给 $`x_0`$ 加噪，让网络猜加了什么噪声”，前面乘一个只依赖 $`t`$ 的权重。猜噪声与猜 $`x_0`$ 是同一件事：由 $`\hat x_0=(x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta)/\sqrt{\bar\alpha_t}`$ 得 $`\Vert\epsilon-\epsilon_\theta\Vert^2=\frac{\bar\alpha_t}{1-\bar\alpha_t}\Vert x_0-\hat x_0\Vert^2`$，两者差一个信噪比因子。
 
-**$`L_0`$ 也是同一个形式。** 取 $`p_\theta(x_0\mid x_1)=\mathcal N(\mu_\theta(x_1,1),\sigma_1^2I)`$，则 $`L_0=\frac D2\log(2\pi\sigma_1^2)+\frac{1}{2\sigma_1^2}\mathbb E\Vert x_0-\mu_\theta(x_1,1)\Vert^2`$。$`t=1`$ 时 $`\bar\alpha_1=\alpha_1`$，上面的代数原样成立（$`\tilde\mu_1=x_0`$），得 $`\Vert x_0-\mu_\theta\Vert^2=\frac{\beta_1}{\alpha_1}\Vert\epsilon-\epsilon_\theta\Vert^2`$，系数仍是 $`\gamma_1`$。所以 $`t=1,\ldots,T`$ 可以统一处理。图像数据是离散的 8-bit 像素，DDPM 论文在这一步把高斯密度在每个像素的量化区间上积分，得到离散对数似然，使 bits/dim 可与其他似然模型比较；连续 toy 数据不需要这一步。
+**$`L_0`$ 也是同一个形式。** 取 $`p_\theta(x_0\mid x_1)=\mathcal N(\mu_\theta(x_1,1),\sigma_1^2I)`$，则 $`L_0=\frac D2\log(2\pi\sigma_1^2)+\frac{1}{2\sigma_1^2}\mathbb E\Vert x_0-\mu_\theta(x_1,1)\Vert^2`$。$`t=1`$ 时 $`\bar\alpha_1=\alpha_1`$，上面的代数原样成立（$`\tilde\mu_1=x_0`$），得 $`\Vert x_0-\mu_\theta\Vert^2=\frac{\beta_1}{\alpha_1}\Vert\epsilon-\epsilon_\theta\Vert^2`$，系数 $`\frac{1}{2\sigma_1^2}\cdot\frac{\beta_1}{\alpha_1}`$ 正是 $`\lambda_1`$（$`1-\bar\alpha_1=\beta_1`$）。所以 $`t=1,\ldots,T`$ 可以统一处理。图像数据是离散的 8-bit 像素，DDPM 论文在这一步把高斯密度在每个像素的量化区间上积分，得到离散对数似然，使 bits/dim 可与其他似然模型比较；连续 toy 数据不需要这一步。
 
 ### 6.3 ε 预测就是 score
 
@@ -374,19 +390,19 @@ s_\theta(x_t,t)=-\frac{\epsilon_\theta(x_t,t)}{\sqrt{1-\bar\alpha_t}} .
 
 ### 6.4 丢掉权重：$`L_{\mathrm{simple}}`$
 
-Ho 等人发现，把权重 $`\gamma_t`$ 全部换成 1、$`t`$ 均匀采样，样本质量更好：
+Ho 等人发现，把权重 $`\lambda_t`$ 全部换成 1、$`t`$ 均匀采样，样本质量更好：
 
 ```math
 L_{\mathrm{simple}}=\mathbb E_{x_0\sim q(x_0),\ t\sim\mathrm{Unif}\{1,\ldots,T\},\ \epsilon\sim\mathcal N(0,I)}\Big[\big\Vert\epsilon-\epsilon_\theta\big(\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\ t\big)\big\Vert^2\Big].
 ```
 
-要看丢掉的是什么，画出 $`\gamma_t`$。取 $`\sigma_t^2=\beta_t`$ 时 $`\gamma_t=\frac{\beta_t}{2\alpha_t(1-\bar\alpha_t)}`$；取 $`\sigma_t^2=\tilde\beta_t`$ 时 $`\gamma_t=\frac{\beta_t}{2\alpha_t(1-\bar\alpha_{t-1})}`$。
+要看丢掉的是什么，画出 ELBO 权重 $`\lambda_t`$（全书用 $`\lambda`$ 表示损失权重）。取 $`\sigma_t^2=\beta_t`$ 时 $`\lambda_t=\frac{\beta_t}{2\alpha_t(1-\bar\alpha_t)}`$；取 $`\sigma_t^2=\tilde\beta_t`$ 时 $`\lambda_t=\frac{\beta_t}{2\alpha_t(1-\bar\alpha_{t-1})}`$。
 
-![左：DDPM 日程下 ELBO 权重随 t 的变化（双对数坐标），t=1 时为 0.5，t=100 之后稳定在 0.005 到 0.01 之间，小 t 的权重是大 t 的 49 倍。右：L_simple 权重与 ELBO 权重之比，t 趋于 0 时趋于 0，在 t≈350 处最大](../assets/book05-weights.png)
+![左：DDPM 日程（T=1000）下 ELBO 权重随 t 的变化（双对数坐标），t=1 时为 0.5，t=100 之后稳定在 0.005 到 0.01 之间，小 t 的权重是大 t 的 49 倍。右：L_simple 权重与 ELBO 权重之比，t 趋于 0 时趋于 0，在 t≈350 处最大](../assets/book05-weights.png)
 
-DDPM 日程下（$`\sigma_t^2=\beta_t`$），$`\gamma_1=0.50`$，$`\gamma_{10}=0.074`$，$`\gamma_{100}=0.010`$，$`\gamma_{1000}=0.010`$。ELBO 把大量权重压在最小的几个噪声水平上。原因是似然按 nat 计数：在噪声极小处，把一个已经很准的预测再修准一点，对对数密度的贡献很大，尽管图像上看不出差别。
+DDPM 日程（$`T=1000`$）下取 $`\sigma_t^2=\beta_t`$：$`\lambda_1=0.50`$，$`\lambda_{10}=0.074`$，$`\lambda_{100}=0.010`$，$`\lambda_{1000}=0.010`$。ELBO 把大量权重压在最小的几个噪声水平上。原因是似然按 nat 计数：在噪声极小处，把一个已经很准的预测再修准一点，对对数密度的贡献很大，尽管图像上看不出差别。
 
-换成 $`L_{\mathrm{simple}}`$，相当于在 ELBO 的基础上把每一步再乘 $`1/\gamma_t`$（右图）：小噪声步被压低，中高噪声步相对抬高。三个后果：
+换成 $`L_{\mathrm{simple}}`$，相当于在 ELBO 的基础上把每一步再乘 $`1/\lambda_t`$（右图）：小噪声步被压低，中高噪声步相对抬高。三个后果：
 
 - **样本质量提高。** 小 $`t`$ 的去噪任务容易（噪声几乎不遮挡内容），决定图像全局结构和语义的是中高噪声水平。把容量让给难的任务，FID 更好。DDPM 论文表 2 的消融中，ε 预测加 $`L_{\mathrm{simple}}`$ 在 CIFAR-10 上的样本质量最好。
 - **似然变差。** $`L_{\mathrm{simple}}`$ 不再是负对数似然的上界，训练出的模型 bits/dim 不如直接优化 ELBO 的模型。
@@ -429,18 +445,18 @@ for step in range(5000):
 x_{t-1}=\frac{1}{\sqrt{\alpha_t}}\left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\,\epsilon_\theta(x_t,t)\right)+\sigma_t z,\qquad z\sim\mathcal N(0,I),\quad t=T,\ldots,1 ,
 ```
 
-最后一步（$`t=1`$）不加噪声，直接输出均值（DDPM 论文 Algorithm 2）。
+最后一步（$`t=1`$）不加噪声，直接输出均值（DDPM 论文 Algorithm 2）。$`\sigma_t`$ 取 $`\sqrt{\beta_t}`$ 或 $`\sqrt{\tilde\beta_t}`$，两种选择的来历在 §8.1；本章的 toy 采样用 $`\tilde\beta_t`$。
 
 **每一步在做什么。** 用 §6.3 的换算，同一个更新有两种读法。
 
 - 先估计 $`\hat x_0`$，再按后验插值：$`x_{t-1}=\tilde\mu_t(x_t,\hat x_0)+\sigma_tz`$。每一步都是“猜出干净数据，再退回到噪声水平 $`t-1`$”。早期 $`\hat x_0=\mathbb E[x_0\mid x_t]`$ 是很多可能数据的平均（模糊），随 $`t`$ 减小逐渐变具体。
-- 沿 score 走一小步再加噪声：$`x_{t-1}=\frac{1}{\sqrt{\alpha_t}}(x_t+\beta_ts_\theta)+\sigma_tz`$。这与 [04 章](04-score-langevin.md)的 Langevin 更新 $`x\leftarrow x+\eta s+\sqrt{2\eta}z`$ 形状相同，区别是每个噪声水平只走一步，且步长与噪声由日程定死。[06 章](06-sde-probability-flow.md)会说明它是反向时间 SDE 的一种离散化。
+- 沿 score 走一小步再加噪声：$`x_{t-1}=\frac{1}{\sqrt{\alpha_t}}(x_t+\beta_ts_\theta)+\sigma_tz`$。这与 [04 章](04-score-langevin.md)的 Langevin 更新 $`x\leftarrow x+\delta\,s+\sqrt{2\delta}\,z`$ 形状相同，但系数不同：取 $`\sigma_t^2=\beta_t`$ 时，噪声 $`\sqrt{\beta_t}z`$ 对应步长 $`\delta=\beta_t/2`$ 的 Langevin 步，它只配得上漂移 $`\tfrac12\beta_ts_\theta`$。把漂移拆成两半来读：一半与噪声组成一步 Langevin，让样本在 $`q_t`$ 内部混合；多出来的另一半 $`\tfrac12\beta_ts_\theta`$ 连同 $`1/\sqrt{\alpha_t}`$ 的放大，把分布从 $`q_t`$ 推到噪声更小的 $`q_{t-1}`$。04 章的退火 Langevin 在一个噪声水平上原地走 $`K`$ 步再换级；DDPM 每一步都同时混合和降噪，每个噪声水平只走一步，步长与噪声由日程定死。[06 章](06-sde-probability-flow.md)会把这个拆分写成“反向 SDE = 概率流 ODE + Langevin”。
 
 新加的噪声 $`\sigma_tz`$ 不能省：均值更新把分布往高密度处收缩，噪声把被收缩掉的方差补回来。全部去掉噪声而不改均值系数，得到的不是确定性采样器，样本会过度集中；确定性采样需要重新推导更新公式，即 [09 章](09-samplers.md)的 DDIM。
 
 ### 7.2 代码与结果
 
-接着 §6.5 的变量：
+接着 §6.5 的变量，$`T=100`$ 步，反向方差取 $`\sigma_t^2=\tilde\beta_t`$：
 
 ```python
 abar_prev = torch.cat((torch.ones(1), abar[:-1]))            # ᾱ_{t-1}，ᾱ_0 = 1
@@ -461,7 +477,28 @@ with torch.no_grad():
 
 ### 7.3 ELBO 作为一个数
 
-同一个模型上把 §5 的三类项数值算出来（$`\sigma_t^2=\beta_t`$，$`D=2`$，2 万个数据点）：
+ELBO 是“网络加反向方差”这个模型的上界，所以算它之前要先定 $`\sigma_t^2`$。这里取 $`\sigma_t^2=\beta_t`$，与 §7.2 采样用的 $`\tilde\beta_t`$ 不同，原因在 $`t=1`$：$`\tilde\beta_1=0`$ 使 $`p_\theta(x_0\mid x_1)`$ 成为点质量，连续数据上 $`L_0`$ 无定义；$`\sigma_1^2=\beta_1`$ 才给出一个有密度的模型。网络是同一个，两种方差对应两个不同的模型 $`p_\theta`$：§7.2 的样本来自 $`\tilde\beta_t`$ 的那个，下表的上界属于 $`\beta_t`$ 的那个。
+
+接着 §7.2 的变量，逐项按 §5.6、§6.1、§6.2 的公式算（$`D=2`$，2 万个数据点）：
+
+```python
+D, m = 2, 20000
+with torch.no_grad():
+    x0 = sample_data(m, g)                                               # x_0 ~ q(x_0)
+    L_T = 0.5 * (abar[-1] * x0.square().sum(1) - D * abar[-1] - D * (1 - abar[-1]).log())   # §5.6
+    L = []
+    for k in range(T):                                                   # t = k + 1
+        eps = torch.randn(m, D, generator=g)
+        xt = abar[k].sqrt() * x0 + (1 - abar[k]).sqrt() * eps
+        err = (eps - eps_theta(xt, torch.full((m,), (k + 1) / T))).square().sum(1)          # ‖ε - ε_θ‖²
+        lam = beta[k] / (2 * alpha[k] * (1 - abar[k]))                   # λ_t，取 σ_t² = β_t
+        r = beta_tilde[k] / beta[k]                                      # β̃_t / σ_t²
+        C = D / 2 * (r - 1 - r.log()) if k > 0 else D / 2 * (2 * torch.pi * beta[0]).log()  # C_t；t = 1 时是 L_0 的常数
+        L.append((lam * err + C).mean())                                 # L_{t-1} = λ_t E‖ε - ε_θ‖² + C_t
+print(L_T.mean().item(), sum(L[1:]).item(), L[0].item())                 # 0.011  6.95  -6.34
+```
+
+`lam` 对应 $`\lambda_t`$，`C` 对应 §6.1 的 $`C_t`$。下表是图脚本里同一计算的输出（随机数序列不同，与上面的打印差在第二位小数）：
 
 | 项 | 数值（nat） |
 | --- | --- |
@@ -471,7 +508,9 @@ with torch.no_grad():
 | 上界 $`\mathbb E[L(x_0)]`$ | 0.64 |
 | 数据分布的熵 $`-\mathbb E\log q(x_0)`$ | −0.13 |
 
-$`L_0`$ 为负是因为它是连续密度的负对数，$`\sigma_1^2=10^{-4}`$ 的高斯密度远大于 1。上界 0.64 高于熵 −0.13，符合理论：任何模型的平均负对数似然不低于数据的熵，ELBO 又不低于负对数似然。0.77 nat 的差距由模型误差和变分间隙共同构成。
+$`L_0`$ 为负是因为它是连续密度的负对数，$`\sigma_1^2=\beta_1=10^{-4}`$ 的高斯密度远大于 1。上界 0.64 高于熵 −0.13：任何模型的平均负对数似然不低于数据的熵，上界又不低于负对数似然。0.77 nat 的差距由模型误差和变分间隙共同构成。
+
+反向方差的选择对这个数影响很大。把 $`t\ge2`$ 各步换成 $`\sigma_t^2=\tilde\beta_t`$（此时 $`C_t=0`$，权重变成 $`\frac{\beta_t}{2\alpha_t(1-\bar\alpha_{t-1})}`$），同一个网络的 $`\sum_{t\ge2}L_{t-1}`$ 从 6.96 升到 14.74 nat。差别几乎全在最小的几个 $`t`$：那里噪声远小于团的宽度 0.08，数据在局部看更像一个宽高斯而不是一个点，最优方差靠近 $`\beta_t`$（§8.1）。DDPM 论文报告两种选择的样本质量相近；在似然上，它们可以差到一倍。
 
 ![左：逐步 KL 项 L_{t-1} 随 t 的柱状图，t=2 时为 2.4 nat，t=5 时降到 0.3，t>10 后每步不足 0.06。右：未加权噪声 MSE 随 t 的曲线，训练出的网络与解析最优预测几乎重合，t=1 时约为 2，t=10 附近降到 0.3 到 0.4，t=30 附近回升到 1.1，之后单调降到 0](../assets/book05-elbo-terms.png)
 
@@ -499,37 +538,37 @@ $`L_0`$ 为负是因为它是连续密度的负对数，$`\sigma_1^2=10^{-4}`$ �
 - 数据是单个点：$`\mathop{\mathrm{Cov}}\nolimits(x_0\mid x_t)=0`$，最优方差是 $`\tilde\beta_t`$（下界）。
 - 数据是 $`\mathcal N(0,I)`$：$`(x_0,x_t)`$ 联合高斯，$`\mathop{\mathrm{Cov}}\nolimits(x_0\mid x_t)=(1-\bar\alpha_t)I`$，代入得 $`\tilde\beta_t+\frac{\bar\alpha_{t-1}\beta_t^2}{1-\bar\alpha_t}=\beta_t\cdot\frac{(1-\bar\alpha_{t-1})+\bar\alpha_{t-1}\beta_t}{1-\bar\alpha_t}=\beta_t`$（分子 $`=1-\bar\alpha_{t-1}\alpha_t=1-\bar\alpha_t`$）。最优方差是 $`\beta_t`$。
 
-单位方差的真实数据介于两者之间。DDPM 两种都试了，样本质量相近，原因见下图右：$`\tilde\beta_t/\beta_t`$ 只在前几十步明显小于 1，$`T=1000`$ 时绝大多数步上两者几乎相等。
+单位方差的真实数据介于两者之间。DDPM 论文（§3.2）两种都试了，样本质量相近，原因见下图右：DDPM 日程（$`T=1000`$）下 $`\tilde\beta_t/\beta_t`$ 只在前几十步明显小于 1，绝大多数步上两者几乎相等。
 
-![左：T=1000 时线性日程与 cosine 日程的累积信号比例；线性日程在 t/T=0.67 处已低于 0.01，cosine 日程接近线性下降到 t/T=1。右：两种固定方差之比随 t 的变化，t=2 时约 0.45，t=10 时约 0.85，t>100 后接近 1](../assets/book05-schedule-variance.png)
+![两格都是 T=1000。左：线性日程与 cosine 日程的累积信号比例；线性日程在 t/T=0.67 处已低于 0.01，cosine 日程接近线性下降到 t/T=1。右：两种固定方差之比随 t 的变化，t=2 时约 0.45，t=10 时约 0.85，t>100 后接近 1](../assets/book05-schedule-variance.png)
 
-差别出现在两件事上：对数似然（§7.3 左图：小 $`t`$ 贡献了大部分 ELBO，而那里正是方差选择影响最大的地方），以及步数减少时（步长变大，$`\tilde\beta`$ 与 $`\beta`$ 的差距随之变大）。固定方差在二维解析例子里的偏差见[解析对照报告](../ddpm-oracle-report.md)：数据为 $`\mathcal N(0,I)`$、噪声预测完全精确时，用 $`\tilde\beta_t`$ 采样的终点方差是 0.942 而非 1。
+差别出现在两件事上：对数似然（§7.3 左图：小 $`t`$ 贡献了大部分 ELBO，而那里正是方差选择影响最大的地方），以及步数减少时（步长变大，$`\tilde\beta`$ 与 $`\beta`$ 的差距随之变大）。步数少时差距有多大，可以在高斯数据上精确算出来。数据为 $`\mathcal N(0,I)`$ 时每个 $`q_t`$ 都是 $`\mathcal N(0,I)`$，精确的噪声预测是 $`\mathbb E[\epsilon\mid x_t]=\sqrt{1-\bar\alpha_t}\,x_t`$，反向均值化简为 $`\sqrt{\alpha_t}\,x_t`$；用 $`\tilde\beta_t`$ 采样时样本方差按 $`V_{t-1}=\alpha_tV_t+\tilde\beta_t`$ 递推（$`V_T=1`$）。toy 日程（$`T=100`$）的终点方差是 0.942，DDPM 日程（$`T=1000`$）是 0.991，目标是 1；换成 $`\beta_t`$ 则 $`V_{t-1}=\alpha_tV_t+\beta_t=1`$ 逐步保持。推导与数值见[解析对照报告](../ddpm-oracle-report.md)。
 
 ### 8.2 学习方差（Improved DDPM）
 
-Nichol 与 Dhariwal 让网络多输出一个向量 $`v`$，在对数域里对两个极端插值：
+Nichol 与 Dhariwal 让网络多输出一个向量 $`v`$（每个坐标一个分量；沿用论文记号，与后面章节的速度 $`v`$ 无关），在对数域里对两个极端插值：
 
 ```math
 \Sigma_\theta(x_t,t)=\exp\big(v\log\beta_t+(1-v)\log\tilde\beta_t\big).
 ```
 
-在对数域插值是因为小 $`t`$ 处两者差几个数量级，线性域里网络输出要极精确。$`L_{\mathrm{simple}}`$ 不含方差，对 $`v`$ 没有梯度，所以用混合目标 $`L_{\mathrm{hybrid}}=L_{\mathrm{simple}}+\lambda L_{\mathrm{vlb}}`$（$`\lambda=0.001`$），并在 $`L_{\mathrm{vlb}}`$ 一项里截断对均值的梯度：均值仍由 $`L_{\mathrm{simple}}`$ 训练，ELBO 只负责方差。结果是似然明显改善，且少步采样时质量下降更慢。
+这样参数化的理由：合理的方差本身数值很小，并且随 $`t`$ 跨几个数量级（DDPM 日程下从 $`10^{-4}`$ 到 $`0.02`$），让网络直接输出 $`\Sigma_\theta`$ 或 $`\log\Sigma_\theta`$ 都难以预测准；§8.1 已说明最优值夹在 $`\tilde\beta_t`$ 与 $`\beta_t`$ 之间，于是只让网络输出两者之间的插值系数，一个与 $`t`$ 无关的单位量级的数。$`L_{\mathrm{simple}}`$ 不含方差，对 $`v`$ 没有梯度，所以用混合目标 $`L_{\mathrm{hybrid}}=L_{\mathrm{simple}}+\lambda L_{\mathrm{vlb}}`$（$`\lambda=0.001`$，$`L_{\mathrm{vlb}}`$ 是 §5.5 的完整上界 $`L`$），并在 $`L_{\mathrm{vlb}}`$ 一项里对 $`\mu_\theta`$ 的输出做 stop-gradient：均值仍只由 $`L_{\mathrm{simple}}`$ 训练，$`L_{\mathrm{vlb}}`$ 只负责方差。结果是似然明显改善，且少步采样时质量下降更慢。
 
 ### 8.3 cosine 日程
 
-线性 $`\beta_t`$ 日程下，$`\bar\alpha_t`$ 在 $`t/T=0.67`$ 处已经低于 0.01（上图左）：后三分之一的步数里 $`x_t`$ 几乎是纯噪声，这些步对生成贡献很小。低分辨率图像上问题更重，因为同样的噪声在低分辨率下破坏信息更快（[13 章](13-high-resolution-efficiency.md)）。Improved DDPM 直接设计 $`\bar\alpha_t`$ 的形状：
+DDPM 的线性日程（$`T=1000`$）下，$`\bar\alpha_t`$ 在 $`t/T=0.67`$ 处已经低于 0.01（上图左）：后三分之一的步数里 $`x_t`$ 几乎是纯噪声，这些步对生成贡献很小。Improved DDPM 在 $`32^2`$ 和 $`64^2`$ 图像上观察到这个问题；同样的噪声在低分辨率下破坏信息更快（[13 章](13-high-resolution-efficiency.md)）。Improved DDPM 直接设计 $`\bar\alpha_t`$ 的形状：
 
 ```math
 \bar\alpha_t=\frac{f(t)}{f(0)},\qquad f(t)=\cos^2\!\left(\frac{t/T+s}{1+s}\cdot\frac\pi2\right),\qquad s=0.008,
 ```
 
-再由 $`\beta_t=1-\bar\alpha_t/\bar\alpha_{t-1}`$ 反推单步噪声（截断在 0.999 以内）。$`\bar\alpha_t`$ 在中段近似线性下降，两端变化平缓；偏移 $`s`$ 防止 $`t`$ 接近 0 时 $`\beta_t`$ 太小。日程的本质是“信噪比随 $`t`$ 怎么走”，它与损失权重、时间步采样是耦合的设计，系统讨论在 [08 章](08-parameterization-weighting.md)。
+再由 $`\beta_t=1-\bar\alpha_t/\bar\alpha_{t-1}`$ 反推单步噪声，并把 $`\beta_t`$ 截断到不超过 0.999，避免 $`t\to T`$ 时 $`\bar\alpha_t\to0`$ 带来的奇异。$`\bar\alpha_t`$ 在中段近似线性下降，两端变化平缓；偏移 $`s`$ 防止 $`t`$ 接近 0 时 $`\beta_t`$ 太小。日程的本质是“信噪比随 $`t`$ 怎么走”，它与损失权重、时间步采样是耦合的设计，系统讨论在 [08 章](08-parameterization-weighting.md)。
 
 ## 9. 论文谱系与阅读指引
 
 | 级别 | 论文 | 面对的问题 | 关键想法 | 关键公式 | 留下的问题 |
 | --- | --- | --- | --- | --- | --- |
-| 必读 | Sohl-Dickstein et al. 2015，*Deep Unsupervised Learning using Nonequilibrium Thermodynamics*，[arXiv:1503.03585](https://arxiv.org/abs/1503.03585) | 灵活的模型难以归一化和采样，易处理的模型不够灵活 | 用固定的扩散链把数据逐步变成简单分布，学习逆向链；单步噪声小时逆向一步与正向同为高斯；把 $`q`$ 翻转成后验使下界成为逐步 KL | 下界 $`K`$ 的 KL 形式（式 14，附录 B 式 51） | 样本质量远不如同期 GAN；直接回归均值和方差，目标各项尺度悬殊；$`\beta_t`$ 需要学习 |
+| 必读 | Sohl-Dickstein et al. 2015，*Deep Unsupervised Learning using Nonequilibrium Thermodynamics*，[arXiv:1503.03585](https://arxiv.org/abs/1503.03585) | 灵活的模型难以归一化和采样，易处理的模型不够灵活 | 用固定的扩散链把数据逐步变成简单分布，学习逆向链；单步噪声小时逆向一步与正向同为高斯；把 $`q`$ 翻转成后验使下界成为逐步 KL | 下界 $`K`$ 的 KL 形式（式 14，附录 B 式 51） | 样本质量远不如同期 GAN；直接回归均值和方差，目标各项尺度悬殊；高斯扩散的 $`\beta_t`$ 也靠对下界做梯度上升来学（§2.4.1） |
 | 必读 | Ho, Jain & Abbeel 2020，*Denoising Diffusion Probabilistic Models*，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239) | 2015 年的框架为何出不了高质量样本 | ε 参数化把 ELBO 变成多噪声水平的去噪 score matching；丢掉权重得 $`L_{\mathrm{simple}}`$；U-Net 加固定方差 | 式 (5) ELBO 分解，式 (7) 后验，式 (11) 均值参数化，式 (12) 带权噪声 MSE，式 (14) $`L_{\mathrm{simple}}`$ | 似然不及同期似然模型；采样要 1000 步；方差与日程是手定的 |
 | 应读 | Nichol & Dhariwal 2021，*Improved Denoising Diffusion Probabilistic Models*，[arXiv:2102.09672](https://arxiv.org/abs/2102.09672) | DDPM 的似然差、步数多 | 对数域插值学习方差，混合目标；cosine 日程；按损失大小对 $`t`$ 做重要性采样；跳步采样 | 式 (15) 方差参数化，式 (16) $`L_{\mathrm{hybrid}}`$，式 (17) cosine 日程 | 跳步采样仍需上百步；架构与条件生成的改进（由 [10 章](10-conditioning-guidance.md)的 ADM 接着做） |
 
@@ -549,8 +588,8 @@ Nichol 与 Dhariwal 让网络多输出一个向量 $`v`$，在对数域里对两
 
 符号对照：论文的 $`x^{(t)}`$ 是本章的 $`x_t`$；正向核写作 $`T_\pi(x^{(t)}\mid x^{(t-1)};\beta_t)`$，$`\pi`$ 是终点的简单分布（本章的 $`\mathcal N(0,I)`$）；论文**最大化**对数似然的下界 $`K`$，本章**最小化**负对数似然的上界 $`L`$，两者只差符号和整理方式（论文把 $`L_T`$ 与 $`L_0`$ 对应的部分写成熵 $`H_q(X^{(T)}\mid X^{(0)})`$、$`H_q(X^{(1)}\mid X^{(0)})`$ 和 $`H_p(X^{(T)})`$）。
 
-1. **§2.1–§2.3**，式 (2)–(9)：正向轨迹 (2)–(3)、反向轨迹 (4)–(5)、模型概率写成正向样本上的比值期望 (6)–(9)。对应本章 §2、§4.1、§5.1 前三行。
-2. **§2.4**，式 (10)–(14)：Jensen 不等式 (12)，下界的 KL 形式 (14)。推导在**附录 B**：B.3 用贝叶斯公式改写成后验（式 47–48，对应本章 §5.3），B.4 整理成 KL 与熵（式 49–51）。附录 B.2 处理 $`t=1`$ 的方式与 DDPM 不同：它规定反向最后一步等于正向核（式 44），直接消去该项。
+1. **§2.1–§2.3**，式 (1)–(9)：正向核与正向轨迹 (1)–(3)、反向轨迹 (4)–(5)、模型概率写成正向样本上的比值期望 (6)–(9)。对应本章 §2、§4.1、§5.1 前三行。
+2. **§2.4**，式 (10)–(14)：对数似然 (10)–(11)，Jensen 不等式 (12)，下界 $`K`$ (13) 及其 KL 形式 (14)。推导在**附录 B**：B.3 先用马尔可夫性把 $`x^{(0)}`$ 加进条件（式 47），再用贝叶斯公式改写成后验（式 48），对应本章 §5.3；B.4 整理成 KL 与熵（式 49–51）。附录 B.2 处理 $`t=1`$ 的方式与 DDPM 不同：它规定反向最后一步等于正向核（式 44），直接消去该项。
 3. **§2.2** 开头说明了单步扩散率小时反向转移与正向同型（高斯扩散的逆仍是高斯），本章 §4.2 是这句话的展开。
 4. **§2.5**（与另一个分布相乘、求后验，用于修复与去噪）、**§2.6**（反向熵的界）可以先跳过；§2.5 的想法后来以“引导”的形式回到 [10 章](10-conditioning-guidance.md)。§3 的 Swiss roll 实验是二维 toy 的原型。
 
@@ -644,7 +683,7 @@ DDPM 把生成建成一条反向马尔可夫链，去逆转一条固定的加噪
 - Sohl-Dickstein, Weiss, Maheswaranathan & Ganguli, *Deep Unsupervised Learning using Nonequilibrium Thermodynamics*, ICML 2015，[arXiv:1503.03585](https://arxiv.org/abs/1503.03585)。
 - Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)。
 - Nichol & Dhariwal, *Improved Denoising Diffusion Probabilistic Models*, ICML 2021，[arXiv:2102.09672](https://arxiv.org/abs/2102.09672)。
-- 图由 `scripts/figures/book05_analytic.py`（闭式曲线与固定种子的正向散点）和 `scripts/figures/book05_toy.py`（二维训练、采样与 ELBO 各项，约 6 秒）生成，均从仓库根目录运行。§7.2、§7.3 的数字来自后者的输出。
+- 图由 `scripts/figures/book05_analytic.py`（闭式曲线与固定种子的正向散点）和 `scripts/figures/book05_toy.py`（二维训练、采样与 ELBO 各项，约 6 秒）生成，均从仓库根目录运行。§7.2、§7.3 的数字来自后者的输出；§6.4、§8.1 的权重与方差比由前者按闭式算出。
 - 动手入口：[旧 02 章 §5 二维八高斯实验](../chapters/02-diffusion.md)、[CPU 实测报告](../experiment-report.md)、[DDPM 解析对照](../ddpm-oracle-report.md)。延伸阅读：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)、[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)。
 
 下一章：[06 · SDE 统一视角与概率流 ODE](06-sde-probability-flow.md)。

@@ -86,7 +86,7 @@ d, m = 2, 20000
 with torch.no_grad():
     x0 = sample_data(m, g)
     L_T = 0.5 * (abar[-1] * x0.square().sum(1) - d * abar[-1] - d * torch.log(1 - abar[-1]))
-    terms, mse, floor = [], [], []
+    terms, mse, floor, terms_small = [], [], [], []
     for k in range(T):
         eps = torch.randn(m, d, generator=g)
         xt = abar[k].sqrt() * x0 + (1 - abar[k]).sqrt() * eps
@@ -103,10 +103,13 @@ with torch.no_grad():
             ratio = beta_tilde[k] / beta[k]
             const = 0.5 * d * (ratio - 1 - torch.log(ratio))
             terms.append(float((beta[k] / (2 * alpha[k] * (1 - abar[k])) * err + const).mean()))
+            # same KL with sigma_t^2 = beta_tilde_t: no constant, larger weight
+            terms_small.append(float((beta[k] / (2 * alpha[k] * (1 - abar_prev[k])) * err).mean()))
 entropy = math.log(8) + 0.5 * d * (1 + math.log(2 * math.pi * 0.08 ** 2))
 bound = float(L_T.mean()) + sum(terms)
 print(f"L_T {float(L_T.mean()):.4f}  sum L_(t-1), t=2..T {sum(terms[1:]):.4f}  L_0 {terms[0]:.4f}")
 print(f"bound {bound:.4f} nats   data entropy {entropy:.4f} nats   gap {bound - entropy:.4f}")
+print(f"sum L_(t-1), t=2..T with sigma_t^2 = beta_tilde_t: {sum(terms_small):.4f}")
 print("L_(t-1) at t=2,5,15,30,100:", [round(terms[t - 1], 4) for t in (2, 5, 15, 30, 100)])
 print("eps MSE (sum over 2 dims) at t=1,5,15,30,100:", [round(mse[t - 1], 3) for t in (1, 5, 15, 30, 100)])
 print(f"mean over t, per dimension: network {sum(mse) / (2 * T):.3f}  optimal {sum(floor) / (2 * T):.3f}")
