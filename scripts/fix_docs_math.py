@@ -51,9 +51,10 @@ def _repair_payload(payload: str, *, display: bool, table: bool) -> str:
         payload,
     )
     if table and payload.count(r"\|") >= 2:
+        payload = re.sub(r"\\\|(?=[A-Za-z])", lambda _: r"\Vert ", payload)
         payload = payload.replace(r"\|", r"\Vert")
     if display:
-        payload = re.sub(r"(?<!\\)<", lambda _: r"\lt ", payload)
+        payload = payload.replace("<", r"\lt ")
     return payload
 
 
@@ -92,7 +93,6 @@ def _repair_display(body: str) -> str:
         content = line.rstrip("\r\n")
         if (content.rstrip().endswith("\\\\") and index + 1 < len(lines)
                 and lines[index + 1].strip()):
-            ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
             next_line = lines[index + 1]
             result.append(content.rstrip() + " " + next_line.lstrip())
             index += 2

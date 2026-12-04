@@ -779,3 +779,9 @@ PR8基底同步：当前工作分支feat/meanflow-average-velocity已合入PR7�
 读者问题：课程缺高效attention，读者无法用推导解释块稀疏误差、离线校准mask与窗口布局为何影响速度。新增[11章](../docs/chapters/11-efficient-attention.md)、`src/genai_study/efficient_attention.py`与18项测试，learning-path加一行。内容：online softmax递推的精确性、块稀疏误差恒等式与上界、CalibAtt离线校准（玩具用随机Fourier位置核）、非对称mask的KV缓存、Swin roll+mask等价稠密mask及布局对tile计数的影响、FlexAttention BlockMask计数核对。
 
 验证（macOS arm64，Python 3.12，torch 2.6.0 CPU，本机uv环境）：`.venv/bin/python -m pytest -q` 226 passed（97.9s）；`.venv/bin/python scripts/check_docs.py` 1055本地链接0错误；演示输出逐字记录在11章§9。限制：只核对代数与tile计数，没有GPU计时；FlexAttention在CPU eager下只验证语义；Wan宽度与token数在练习A中标[待核]。没有运行完整`scripts/quality.sh`（未改共享代码/依赖）。云工作区暂停状态与PAUSE.md恢复顺序不变。
+
+## 2026-12-04：批量数学格式修复工具
+
+读者问题：现有`check_docs.py`能定位GitHub数学格式风险，但没有批量修复入口。新增`scripts/fix_docs_math.py`：默认对仓库Markdown打印dry-run diff，只有显式`--write`才写入；保护代码围栏、行内代码、HTML属性/注释和转义美元。自动处理可确定转换的行内公式定界、表格范数、已验证的简单命名算子、块公式原始小于号和对齐公式物理断行。折叠区块公式等依赖布局的情形保留并报告，数学语义仍需人工核验。`CONTRIBUTING.md`记录用法。
+
+验证：通过Python 3.12直接调用16个文档/修复器测试函数（环境未安装pytest），`python3.12 scripts/check_docs.py`检查1056个本地链接、0错误，修复器对全仓库dry-run显示0个待更新文件；`py_compile`及`git diff --check`通过。`bash scripts/quality.sh`运行但因环境缺少pytest、NumPy、PyTorch及可导入项目包而失败，不能计为完整质量通过。未验证浏览器MathJax显示；自动转换范围以单测覆盖为限，其他语法或语义问题仍需审阅。

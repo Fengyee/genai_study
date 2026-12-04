@@ -23,6 +23,8 @@ def test_repairs_known_safe_patterns_and_preserves_protected_regions():
             r"| 范数 | $`\|x\|_2`$ |" + "\n"
             r"行内算子 $`\operatorname{Cov}(X,Y)`$。" + "\n"
             r"代码 `$x_t$` 与转义 \$x\$ 保持不变。" + "\n"
+            "<!-- $z_t$ -->\n"
+            '<span title="$q_t$">属性文字</span>\n'
             "```python\nliteral = '$x_t$'\n```\n"
             "```math\n"
             "p(x_{<i})\n"
@@ -40,6 +42,8 @@ def test_repairs_known_safe_patterns_and_preserves_protected_regions():
     assert r"| 范数 | $`\Vert x\Vert_2`$ |" in repaired
     assert r"$`\mathop{\mathrm{Cov}}\nolimits(X,Y)`$" in repaired
     assert r"代码 `$x_t$` 与转义 \$x\$ 保持不变。" in repaired
+    assert "<!-- $z_t$ -->" in repaired
+    assert '<span title="$q_t$">属性文字</span>' in repaired
     assert "literal = '$x_t$'" in repaired
     assert r"p(x_{\lt i})" in repaired
     assert r"a &= b\\ c &= d" in repaired
