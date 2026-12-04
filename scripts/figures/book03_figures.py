@@ -389,8 +389,8 @@ def mode_collapse(path):
     for name, (color, label) in styles.items():
         for k, curve in enumerate(runs[name]):
             ax.plot(steps, [c[0] for c in curve], color=color, lw=1.1, alpha=0.8, label=label if k == 0 else None)
-    ax.set(title="覆盖的模式数（每种设置 3 个种子）", xlabel="生成器外层迭代步", ylim=(-0.3, 8.6))
-    ax.legend(fontsize=8, loc="center right")
+    ax.set(title="覆盖的模式数（每种设置 3 个种子）", xlabel="生成器外层迭代步", ylim=(-0.3, 11.2), yticks=range(9))
+    ax.legend(fontsize=8, loc="upper right")
     fig.savefig(path, dpi=DPI)
     plt.close(fig)
 

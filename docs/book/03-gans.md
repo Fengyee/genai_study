@@ -1,29 +1,29 @@
 # 03 · GAN 与对抗训练
 
-**先修：** 期望、KL 散度与变量替换（[01 概率工具](01-probability-tools.md)）；最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$（[02 似然模型](02-likelihood-models.md) §0）。用到时就地复述。符号见[符号表](../notation.md)。
+**先修：** 期望、KL 散度与变量替换（[01 概率工具](01-probability-tools.md)）；最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$（[02 章 §0.1](02-likelihood-models.md#01-最大似然在优化什么)）。用到时就地复述。符号见[符号表](../notation.md)。
 
-**本章的记号。** $`z\sim p_Z=\mathcal N(0,I)`$ 是潜变量，$`g_\theta:z\mapsto x`$ 是生成器，$`p_g`$ 是 $`g_\theta(z)`$ 的分布。判别器写成 $`D_\phi(x)=\sigma(h_\phi(x))`$，其中 $`\sigma(h)=1/(1+e^{-h})`$，$`h_\phi`$ 是进 sigmoid 之前的实数输出（logit）。WGAN 的 critic 就是不接 sigmoid 的 $`h_\phi`$，所以沿用同一个字母。$`\pi`$ 表示两个分布之间的耦合（联合分布），与 [07 章](07-flow-matching.md)一致。本章没有时间变量。
+**本章的记号。** $`z\sim p_Z=\mathcal N(0,I)`$ 是潜变量，$`g_\theta:z\mapsto x`$ 是生成器，$`p_g`$ 是 $`g_\theta(z)`$ 的分布。判别器写成 $`D_\phi(x)=\sigma(h_\phi(x))`$，其中 $`\sigma(h)=1/(1+e^{-h})`$，$`h_\phi`$ 是进 sigmoid 之前的实数输出（logit）。WGAN 的 critic 就是不接 sigmoid 的 $`h_\phi`$，所以沿用同一个字母。$`\pi`$ 表示两个分布之间的耦合（联合分布），与 [07 章](07-flow-matching.md)一致。本章没有时间变量，也没有噪声系数和去噪器：$`\sigma(\cdot)`$ 在本章只表示 sigmoid；$`D_\phi`$ 只表示判别器，与 08 章 EDM 去噪器 $`D_\theta`$ 无关。
 
 ## 本章带走的五件事
 
 | 读完要能自己推出 | 后面在哪里用 |
 | --- | --- |
-| 固定生成器时最优判别器是密度比 $`D^*=p_{\mathrm{data}}/(p_{\mathrm{data}}+p_g)`$，代回得 $`-\log4+2D_{\mathrm{JS}}`$；判别器的 logit 是 $`\log(p_{\mathrm{data}}/p_g)`$ | 16 章：判别器 logit 的梯度是两个 score 之差，分布匹配蒸馏直接用这个差 |
-| 饱和损失对 logit 的梯度是 $`-D`$，非饱和损失是 $`-(1-D)`$；前者在判别器占优时消失 | 11、16 章所有对抗项都用非饱和或 hinge 形式 |
+| 固定生成器时最优判别器是密度比 $`D^*=p_{\mathrm{data}}/(p_{\mathrm{data}}+p_g)`$，代回得 $`-\log4+2D_{\mathrm{JS}}`$；判别器的 logit 是 $`\log(p_{\mathrm{data}}/p_g)`$ | 16 章：$`\nabla_xh^*=\nabla_x\log p_{\mathrm{data}}-\nabla_x\log p_g`$，分布匹配蒸馏直接用这个 score 之差（§7.2） |
+| 饱和损失对 logit 的梯度是 $`-D`$，非饱和损失是 $`-(1-D)`$；前者在判别器占优时消失 | 11、16 章的对抗项用非饱和或 hinge 形式（§6.4） |
 | 支撑不相交时 JS 恒为 $`\log2`$，没有梯度；$`W_1`$ 随距离线性变化 | 04 章“加噪让分布重叠”的动机；16 章在加噪样本上做判别 |
 | Kantorovich–Rubinstein 对偶把 $`W_1`$ 写成对 1-Lipschitz 函数的上确界；权重裁剪、梯度惩罚、谱归一化都是在实现这个约束 | 11 章 tokenizer 判别器的正则；07 章的耦合与最优传输 |
-| 模式崩溃来自 $`\min\max`$ 被做成了 $`\max\min`$：对固定的判别器，生成器的最优回应是一个点 | 14 章 precision / recall；11、16 章为什么对抗项总和一个“锚”搭配 |
+| 模式崩溃来自 $`\min\max`$ 被做成了 $`\max\min`$：对固定的判别器，生成器的最优回应是一个点 | [14 章 §4](14-evaluation.md#4-precision-与-recall把质量和覆盖拆开) 的 precision / recall；11、16 章为什么对抗项总和一个“锚”搭配 |
 
 每节末尾给出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
 ## 1. 动机：不写密度，也能把噪声运到数据吗
 
-全书主线是把简单分布运输到数据分布。02 章的三类模型都通过似然来训练，为此各自付出代价：自回归模型采样要走 $`D`$ 步；归一化流要求映射可逆、Jacobian 行列式好算；VAE 只能优化下界，高斯解码器输出条件均值，样本偏糊。
+全书主线是把简单分布运输到数据分布。02 章的三类模型都通过似然来训练，为此各自付出代价：自回归模型采样逐维进行，步数等于数据维数；归一化流要求映射可逆、Jacobian 行列式好算；VAE 只能优化下界，高斯解码器输出条件均值，样本偏糊。
 
 GAN（generative adversarial network）把问题倒过来：
 
 1. **运输映射随便选。** 生成器 $`g_\theta`$ 是任意网络，$`z`$ 的维数可以远低于 $`x`$，不要求可逆。采样只要一次前向。
-2. **不写密度。** 这样的 $`g_\theta`$ 没有可用的 $`p_g(x)`$ 表达式（01 章 §1 的变量替换不适用），似然算不了。
+2. **不写密度。** 这样的 $`g_\theta`$ 没有可用的 $`p_g(x)`$ 表达式（[01 章 §1.4](01-probability-tools.md#14-推导d-维与-jacobian) 的变量替换公式要求映射可逆、两侧维数相同，这里用不上），似然算不了。
 3. **用另一个网络来比较两个分布。** 判别器只看样本：一批来自数据，一批来自生成器，它学着分辨；生成器学着让它分不出来。
 
 在主线图里，GAN 是一条**一步走完的运输**：没有中间的概率路径，没有 score 或速度场，训练信号来自判别器。04 章起的扩散与 flow 把这一步拆成许多小步，每一小步用回归来学，稳定得多；到 15、16 章，少步蒸馏又要把许多步压回一步，对抗损失在那里重新出现。所以本章是主线旁的一条支线，也是后面两处的工具箱：
@@ -163,7 +163,7 @@ JS 散度有两个后面要用的性质：
 
 **为什么可以不要密度。** 似然训练需要 $`p_\theta(x)`$ 的值，这限制了模型结构。GAN 只需要从 $`p_g`$ 采样，于是生成器可以是任意网络。代价是失去了似然这个统一的评价指标，训练目标也从一个最小化问题变成了一个博弈。
 
-**为什么是二分类。** 换一个判别器损失就换一个散度：最小二乘损失在适当的标签取值下对应 Pearson $`\chi^2`$ 散度（LSGAN，练习 1），f-GAN（Nowozin et al. 2016）把这个对应关系推广到整个 $`f`$-散度族。它们共享同一个结构：内层最大化给出某个散度的变分估计，外层最小化这个散度。§6 的 Wasserstein 距离是这个结构下换掉“函数族”的结果。
+**为什么是二分类。** 换一个判别器损失就换一个散度：最小二乘损失在标签取 $`(-1,1,0)`$（假样本的目标、真样本的目标、生成器希望假样本得到的值）时对应 Pearson $`\chi^2`$ 散度（LSGAN §3.2.2，练习 1），f-GAN（Nowozin et al. 2016）把这个对应关系推广到整个 $`f`$-散度族。它们共享同一个结构：内层最大化给出某个散度的变分估计，外层最小化这个散度。§6 的 Wasserstein 距离是这个结构下换掉“函数族”的结果。
 
 **推导起点：** 把 $`V`$ 写成 $`\int[a\log D+b\log(1-D)]\,\mathrm dx`$，逐点求导。
 
@@ -271,7 +271,7 @@ h^*(x)=-\frac{x^2}{2}+\frac{(x-\theta)^2}{2}=-\theta x+\frac{\theta^2}{2},\qquad
 §4 的修补针对的是“判别器比生成器强一些”。更根本的问题出在 JS 散度本身。回到 §2.1 右图：$`p_g`$ 和 $`p_{\mathrm{data}}`$ 各自集中在高维空间的低维曲面上，两个曲面几乎不相交。这时：
 
 - 存在一个**完美判别器**：在数据的曲面上取 1，在生成器的曲面上取 0。它的准确率是 100%。
-- 由 §3.2，支撑不相交时 $`D_{\mathrm{JS}}=\log2`$，**与两个曲面相距多远无关**。生成器把自己的曲面向数据挪近一点，JS 散度一点不变。常数没有梯度。
+- 由 §3.2，支撑不相交时 $`D_{\mathrm{JS}}=\log2`$，**与两个曲面相距多远无关**。生成器把自己的曲面向数据挪近一点，JS 散度一点不变。常数没有梯度。（Arjovsky & Bottou 2017 的定理 2.3：两个流形不完全对齐时 $`D_{\mathrm{JS}}=\log2`$，两个方向的 KL 都是无穷，无论它们靠得多近。）
 
 ![左：两对高斯，宽度 s 分别为 0.05 和 0.3，中心相距 θ。中：JS 散度随 θ 的变化，s 越小曲线越快贴到 log 2 上，s = 0.02 时几乎是一个台阶。右：Wasserstein-1 距离等于 θ，是一条斜率为 1 的直线，与 s 无关](../assets/book03-js-vs-wasserstein.png)
 
@@ -289,7 +289,7 @@ $`s=0.02`$ 时，两个分布只要相距 1，JS 散度就与 $`\log2\approx0.69
 Arjovsky 与 Bottou（2017）把后果分开讨论：
 
 - **饱和损失：** 判别器越接近完美，生成器梯度越接近零（他们的定理 2.4）。这解释了一个早期就被观察到的现象：判别器训练得越好，生成器学得越差。
-- **非饱和损失：** 权重 $`1-D\approx1`$ 不消失，但梯度的大小由 $`\nabla_xh`$ 决定，而完美判别器的 logit 在两个曲面之间可以任意陡。梯度方差很大，训练不稳定（定理 2.6）。
+- **非饱和损失：** 权重 $`1-D\approx1`$ 不消失，但梯度的大小由 $`\nabla_xh`$ 决定，而完美判别器的 logit 在两个曲面之间可以任意陡。判别器稍有误差，梯度就大幅波动：定理 2.6 把判别器写成“最优判别器加噪声”，证明这时生成器的更新量服从期望与方差都不存在的 Cauchy 分布。
 
 于是 GAN 训练需要小心维持平衡：判别器太弱，$`h`$ 不是好的密度比；判别器太强，生成器的梯度要么消失要么爆炸。
 
@@ -337,7 +337,7 @@ W_1(p,q)=\sup_{\Vert h\Vert_L\le1}\Big(\mathbb E_{x\sim p}\big[h(x)\big]-\mathbb
 \mathbb E_p[h(x)]-\mathbb E_q[h(y)]=\mathbb E_\pi\big[h(x)-h(y)\big]\le\mathbb E_\pi\big[\Vert x-y\Vert\big].
 ```
 
-左边对 $`h`$ 取上确界、右边对 $`\pi`$ 取下确界，不等式仍成立。**“$`\ge`$”方向**（存在 $`h`$ 使等号成立）是线性规划强对偶的无穷维版本，证明见 Villani《Optimal Transport: Old and New》第 5 章的 Kantorovich 对偶定理；本章只用结论。
+左边对 $`h`$ 取上确界、右边对 $`\pi`$ 取下确界，不等式仍成立。**“$`\ge`$”方向**（存在 $`h`$ 使等号成立）是线性规划强对偶的无穷维版本，证明见 Villani《Optimal Transport: Old and New》第 5 章（Kantorovich 对偶，代价取距离时就是这里的公式；WGAN 论文的式 2 也引自这本书）；本章只用结论。
 
 **在例子上核对。** $`p=\delta_0`$，$`q=\delta_\theta`$，$`\theta>0`$。取 $`h(x)=-x`$，它是 1-Lipschitz 的，$`h(0)-h(\theta)=\theta=W_1`$，上确界取到。
 
@@ -413,9 +413,11 @@ loss_g = -h(g(torch.randn(256, 2))).mean()                    # 生成器：-E h
 
 **谱归一化（SN-GAN，Miyato et al. 2018）。** 每次前向时把每层权重除以它的最大奇异值（用幂迭代估计），每一层都是 1-Lipschitz 的，整个网络也是。不需要二阶导数，成本低，是 BigGAN 等后续模型的默认选择。
 
-**R1 惩罚（Mescheder et al. 2018）。** 只在真实数据上惩罚 $`\tfrac\gamma2\mathbb E_{p_{\mathrm{data}}}\Vert\nabla_xD(x)\Vert^2`$，把梯度拉向 0 而不是 1。它与原始的非饱和损失搭配，目的是让判别器在数据流形上平坦，从而让博弈在平衡点附近收敛。StyleGAN 系列用的是这个组合，而不是 Wasserstein 损失。
+**Hinge 损失。** BigGAN 搭配谱归一化使用的损失（Lim & Ye 2017）：判别器最小化 $`\mathbb E_{p_{\mathrm{data}}}[\max(0,1-h(x))]+\mathbb E_z[\max(0,1+h(g_\theta(z)))]`$，生成器最小化 $`-\mathbb E_z[h(g_\theta(z))]`$。生成器一侧与 WGAN 相同，逐样本梯度是 $`-\nabla_xh`$，没有 sigmoid 权重；判别器一侧只推那些还没被分开到间隔 1 以外的样本，$`h`$ 不会无限增大。11 章的 tokenizer 判别器与 16 章的对抗蒸馏多用这个形式。
 
-到 2018 年之后，实践中的共识是：**损失函数的具体形式不那么重要，对判别器做某种梯度或 Lipschitz 正则才重要。** Wasserstein 距离留下的主要遗产是这个认识，以及“判别器的梯度场是生成器唯一的信息来源，要让它处处有用”这个视角。
+**R1 惩罚（Mescheder et al. 2018）。** 只在真实数据上惩罚 logit 的梯度 $`\tfrac\gamma2\mathbb E_{p_{\mathrm{data}}}\Vert\nabla_xh(x)\Vert^2`$（论文里的 $`D`$ 指 sigmoid 之前的输出，即本章的 $`h`$），把梯度拉向 0 而不是 1。它与原始的非饱和损失搭配，目的是让判别器在数据流形上平坦，从而让博弈在平衡点附近收敛。StyleGAN 系列用的是这个组合，而不是 Wasserstein 损失。
+
+两项大规模对比实验给这条线做了小结。Lucic et al.（2018）在充分调参后没有发现哪一种损失稳定地胜过原始的非饱和损失；Kurach et al.（2019）比较损失、正则与归一化的组合，结论是非饱和损失在各数据集和超参数下已足够稳定，谱归一化能提升质量，建议把“非饱和损失 + 谱归一化”作为默认起点。也就是说，**损失函数的具体形式不那么重要，对判别器做某种梯度或 Lipschitz 正则才重要。** Wasserstein 距离留下的主要遗产是这个认识，以及“判别器的梯度场是生成器唯一的信息来源，要让它处处有用”这个视角。
 
 **推导起点：** 任取 1-Lipschitz 的 $`h`$ 与耦合 $`\pi`$，$`\mathbb E_p h-\mathbb E_q h=\mathbb E_\pi[h(x)-h(y)]\le\mathbb E_\pi\Vert x-y\Vert`$。
 
@@ -427,7 +429,7 @@ loss_g = -h(g(torch.randn(256, 2))).mean()                    # 生成器：-E h
 
 §3 的分析假定次序是 $`\min_\theta\max_\phi`$：判别器先针对当前生成器调到最优，生成器再动。这时生成器要骗过一个完全适应它的对手，只能匹配整个分布。
 
-把次序反过来，看 $`\max_\phi\min_\theta`$：判别器先固定，生成器针对它调到最优。生成器的损失是 $`\mathbb E_z[\ell(h(g_\theta(z)))]`$，其中 $`\ell`$ 是减函数（三种损失都是）。每个 $`z`$ 对损失的贡献可以独立地降到最低，方法是把 $`g_\theta(z)`$ 放到 $`h`$ 最大的那个点上：
+把次序反过来，看 $`\max_\phi\min_\theta`$：判别器先固定，生成器针对它调到最优。生成器的损失是 $`\mathbb E_z[\rho(h(g_\theta(z)))]`$，其中 $`\rho`$ 是减函数：饱和损失 $`\rho(h)=\log(1-\sigma(h))`$、非饱和损失 $`\rho(h)=-\log\sigma(h)`$、WGAN 与 hinge 的 $`\rho(h)=-h`$ 都是。每个 $`z`$ 对损失的贡献可以独立地降到最低，方法是把 $`g_\theta(z)`$ 放到 $`h`$ 最大的那个点上：
 
 ```math
 g^{\mathrm{best}}(z)=\mathop{\mathrm{arg\,max}}\nolimits_xh(x)\qquad\text{对所有 }z .
@@ -459,7 +461,17 @@ g^{\mathrm{best}}(z)=\mathop{\mathrm{arg\,max}}\nolimits_xh(x)\qquad\text{对所
 \nabla_xh^*(x)=\nabla_x\log p_{\mathrm{data}}(x)-\nabla_x\log p_g(x).
 ```
 
-**最优判别器给每个生成样本的梯度是两个 score 之差**：沿数据的 score 上升（走向数据密度高的地方），同时逆着自己分布的 score（离开生成样本扎堆的地方）。这两个量是 04 章的主角；16 章的分布匹配蒸馏（DMD）不再训练判别器，而是用两个扩散模型分别估计这两个 score，直接计算这个差。
+**最优判别器 logit 的梯度是两个 score 之差，数据的 score 减去生成分布的 score。** 生成样本沿 $`+\nabla_xh^*`$ 移动（§4.1）：顺着数据的 score 走向数据密度高的地方，同时逆着自己分布的 score 离开生成样本扎堆的地方。
+
+这个差对应一个具体的散度。把反向 KL 写成对 $`z`$ 的期望，$`D_{\mathrm{KL}}(p_g\Vert p_{\mathrm{data}})=\mathbb E_z\big[\log p_g(g_\theta(z))-\log p_{\mathrm{data}}(g_\theta(z))\big]`$，对 $`\theta`$ 求导。$`\theta`$ 出现在两处：样本位置 $`x=g_\theta(z)`$，以及密度 $`p_g`$ 本身。后一处的贡献是 $`\mathbb E_{x\sim p_g}[\nabla_\theta\log p_g(x)]=\int\nabla_\theta p_g\,\mathrm dx=0`$（与 §4.3 第一步相同），只剩前一处的链式法则：
+
+```math
+\nabla_\theta D_{\mathrm{KL}}(p_g\Vert p_{\mathrm{data}})=\mathbb E_z\Big[J_\theta(z)^{\top}\big(\nabla_x\log p_g(x)-\nabla_x\log p_{\mathrm{data}}(x)\big)\Big]=-\mathbb E_z\Big[J_\theta(z)^{\top}\nabla_xh^*(x)\Big],\qquad x=g_\theta(z).
+```
+
+所以**让每个生成样本沿 $`\nabla_xh^*=\nabla_x\log p_{\mathrm{data}}-\nabla_x\log p_g`$ 走、权重为 1，就是对反向 KL 做梯度下降。** 与 §4.1 对照：饱和损失给这个方向乘权重 $`D`$，非饱和损失乘 $`1-D`$，两者相加权重恰为 1，这正是 §4.3 的 $`\nabla L_G^{\mathrm{sat}}+\nabla L_G^{\mathrm{ns}}=\nabla 2D_{\mathrm{JS}}+\nabla(D_{\mathrm{KL}}-2D_{\mathrm{JS}})=\nabla D_{\mathrm{KL}}(p_g\Vert p_{\mathrm{data}})`$。§4.2 的例子里 $`\nabla_xh^*=-\theta`$，$`-\mathbb E_z[\nabla_xh^*]=\theta`$，等于 $`\theta^2/2`$ 的导数。
+
+两个 score 是 04 章的主角。16 章的分布匹配蒸馏（DMD）不训练判别器来得到 $`\nabla_xh^*`$，而是用两个扩散模型分别估计 $`\nabla_x\log p_{\mathrm{data}}`$ 与 $`\nabla_x\log p_g`$（都在加噪后的分布上），把上式右端直接当作生成器的梯度。
 
 这个表达式同时说明了局限。一个被漏掉的模式在远处，那里 $`h^*`$ 很高，但生成样本感受到的只是脚下的斜率。在模式之间的空白区域，$`p_{\mathrm{data}}\approx0`$，判别器在那里没有见过真实样本，$`\nabla_x\log p_{\mathrm{data}}`$ 的估计没有依据。信息传不到需要它的地方。04 章会在 score 模型上遇到同一个问题（低密度区的 score 学不准），并用多个噪声级解决。
 
@@ -484,9 +496,9 @@ $`K=8`$、$`k=1`$ 时前者是 $`\log8\approx2.08`$，一个有限的数；最�
 | 条件生成（类别、文本） | 三 | 每个条件下的分布模式更少，丢模式的空间更小 |
 | 加一个覆盖所有样本的锚（重建损失、教师模型） | 三 | 见 §9 |
 
-这些对策缓解了问题，没有根除。在同一个数据集上，GAN 的 recall 长期低于似然模型和扩散模型；这是 2021 年之后扩散模型取代它的一个主要原因（§9）。
+这些对策缓解了问题，没有根除。ImageNet $`256^2`$ 上 BigGAN-deep 的 precision 是 0.87、recall 是 0.28，同一张表里扩散模型 ADM 是 0.69 与 0.63，加分类器引导后是 0.82 与 0.52（Dhariwal & Nichol 2021 表 5；$`128^2`$ 与 $`512^2`$ 上 recall 的差距相同）。该文引言据 VQ-VAE-2 等工作指出，GAN 捕捉到的多样性低于同期的似然模型。覆盖上的差距是 2021 年之后扩散模型取代 GAN 的一个主要原因（§9）。
 
-**推导起点：** 固定 $`h`$，逐个 $`z`$ 最小化 $`\ell(h(g(z)))`$。
+**推导起点：** 固定 $`h`$，逐个 $`z`$ 最小化 $`\rho(h(g(z)))`$。
 
 ## 8. 从理论到能用的 GAN
 
@@ -529,7 +541,7 @@ $`K=8`$、$`k=1`$ 时前者是 $`\log8\approx2.08`$，一个有限的数；最�
 
 ### 9.2 用途一：tokenizer 的解码器
 
-[11 章](11-latent-tokenizers.md)的潜空间模型先训练一个自编码器，把图像压缩到潜变量 $`c`$ 再解码回来。压缩是有损的：给定 $`c`$，原图 $`x`$ 的细节有多种可能。02 章 §2 已经指出，平方误差下解码器的最优输出是条件均值 $`\mathbb E[x\mid c]`$，所有可能的细节被平均，结果是模糊的。
+[11 章](11-latent-tokenizers.md)的潜空间模型先训练一个自编码器，把图像压缩到潜变量再解码回来（11 章把这个潜变量写作 $`z`$；本章的 $`z`$ 已经是生成器的输入，这里改写 $`c`$）。压缩是有损的：给定 $`c`$，原图 $`x`$ 的细节有多种可能。[02 章 §2.7](02-likelihood-models.md#27-vae-的设计取舍) 已经指出，平方误差下解码器的最优输出是条件均值 $`\mathbb E[x\mid c]`$，所有可能的细节被平均，结果是模糊的。
 
 ![左：数据在一个圆上，条件是横坐标，解码器只用 MSE 训练时输出全部落在水平直径上，是上下两个可能位置的平均，不在数据上。右：加上对抗损失后，输出落在下半圆上，每个横坐标选定了一个位置，在数据上；MSE 从 1.99 升到 3.92](../assets/book03-regression-vs-adversarial.png)
 
@@ -540,7 +552,7 @@ $`K=8`$、$`k=1`$ 时前者是 $`\log8\approx2.08`$，一个有限的数；最�
 
 MSE 翻倍而输出落回了数据上。失真最小的重建不在数据分布里，落在数据分布里的重建失真更大，这个矛盾叫 **perception–distortion tradeoff**（Blau & Michaeli 2018）。Tokenizer 需要的是后者：下游的生成模型只负责产生 $`c`$，解码出的图像必须是锐利的。
 
-VQGAN（Esser et al. 2021）的做法成了标准配方：重建损失换成感知损失（在预训练网络的特征空间里比较），再加一个 patch 判别器的对抗项（论文式 5、6），对抗项的权重按两项损失在解码器最后一层的梯度范数之比自动设定（式 7）。Stable Diffusion 的 VAE 沿用了这个配方。
+VQGAN（Esser et al. 2021）的做法成了标准配方：重建损失换成感知损失（在预训练网络的特征空间里比较），再加一个 patch 判别器的对抗项（论文 §3.1 式 5、6），对抗项的权重按两项损失在解码器最后一层的梯度范数之比自动设定（式 7）。Stable Diffusion 的 VAE 沿用了这个配方。
 
 对抗损失在这里很好训练，原因正是 §7 的反面：**重建损失是一个锚。** 每个输入都必须被重建出来，生成器无法丢模式；判别器只负责局部纹理的真实性，任务也比判断整张图容易。
 
@@ -550,7 +562,7 @@ VQGAN（Esser et al. 2021）的做法成了标准配方：重建损失换成感�
 
 - 只用回归损失让学生拟合教师的输出，学生在少步时输出模糊，原因与 §9.2 相同。
 - **Adversarial Diffusion Distillation（ADD，2023）** 给学生加上判别器损失来保证一步输出的锐利度，同时保留来自教师的 score 蒸馏损失作为锚。
-- **DMD（2023）与 DMD2（2024）** 用 §7.2 的 score 之差直接更新学生：教师提供 $`\nabla\log p_{\mathrm{data}}`$ 的估计，另一个在线训练的扩散模型提供 $`\nabla\log p_g`$ 的估计。DMD2 去掉了回归项，加回一个判别器损失让学生能从真实数据中学习。
+- **DMD（2023）与 DMD2（2024）** 用 §7.2 的 score 之差 $`\nabla\log p_{\mathrm{data}}-\nabla\log p_g`$ 直接更新学生，即最小化一个近似的反向 KL：教师提供 $`\nabla\log p_{\mathrm{data}}`$ 的估计，另一个在线训练的扩散模型提供 $`\nabla\log p_g`$ 的估计；DMD 另加一项回归损失稳定大尺度结构。DMD2 去掉了回归项，加回一个判别器损失让学生能从真实数据中学习。
 
 教师在这里的角色与重建损失相同：它提供覆盖全分布的信号，对抗项只管锐利。
 
@@ -572,9 +584,9 @@ VQGAN（Esser et al. 2021）的做法成了标准配方：重建损失换成感�
 | 2017-03 | Gulrajani et al., *Improved Training of Wasserstein GANs*（[1704.00028](https://arxiv.org/abs/1704.00028)） | 应读 | 裁剪导致容量浪费与梯度问题 | 最优 critic 沿耦合连线梯度范数为 1 ⇒ 梯度惩罚 | $`\lambda\,\mathbb E_{\hat x}(\Vert\nabla h(\hat x)\Vert-1)^2`$ | 二阶导数的成本；取点是启发式的 |
 | 2017-06 | Heusel et al., *TTUR*（[1706.08500](https://arxiv.org/abs/1706.08500)） | 了解 | 交替更新的收敛性；评价 | 判别器用更大的学习率；提出 FID | — | — |
 | 2017-10 | Karras et al., *ProGAN*（[1710.10196](https://arxiv.org/abs/1710.10196)） | 了解 | 高分辨率 | 渐进式加层；minibatch 标准差 | — | 渐进式训练的伪影 |
-| 2018-01 | Mescheder, Geiger, Nowozin, *Which Training Methods for GANs do actually Converge?*（[1801.04406](https://arxiv.org/abs/1801.04406)） | 了解 | 哪些正则让博弈局部收敛 | R1 惩罚 | $`\tfrac\gamma2\mathbb E_{p_{\mathrm{data}}}\Vert\nabla D\Vert^2`$ | — |
+| 2018-01 | Mescheder, Geiger, Nowozin, *Which Training Methods for GANs do actually Converge?*（[1801.04406](https://arxiv.org/abs/1801.04406)） | 了解 | 哪些正则让博弈局部收敛 | R1 惩罚 | $`\tfrac\gamma2\mathbb E_{p_{\mathrm{data}}}\Vert\nabla_xh\Vert^2`$ | — |
 | 2018-02 | Miyato et al., *Spectral Normalization*（[1802.05957](https://arxiv.org/abs/1802.05957)） | 了解 | 廉价的 Lipschitz 约束 | 每层权重除以最大奇异值 | — | — |
-| 2018-09 | Brock, Donahue, Simonyan, *BigGAN*（[1809.11096](https://arxiv.org/abs/1809.11096)） | 了解 | ImageNet 规模 | 大 batch、谱归一化、截断技巧 | — | 多样性低于似然模型 |
+| 2018-09 | Brock, Donahue, Simonyan, *BigGAN*（[1809.11096](https://arxiv.org/abs/1809.11096)） | 了解 | ImageNet 规模 | 大 batch、谱归一化、hinge 损失、截断技巧 | — | recall 低（§7.4） |
 | 2018-12 | Karras, Laine, Aila, *StyleGAN*（[1812.04948](https://arxiv.org/abs/1812.04948)） | 了解 | 潜空间纠缠 | mapping network；逐层风格调制 | — | 水滴伪影 |
 | 2019-12 | Karras et al., *StyleGAN2*（[1912.04958](https://arxiv.org/abs/1912.04958)） | 应读 | StyleGAN 的伪影 | 权重解调；路径长度正则；去掉渐进式训练 | 论文式 (1)–(4) | 多样、大规模数据 |
 | 2020-12 | Esser, Rombach, Ommer, *VQGAN*（[2012.09841](https://arxiv.org/abs/2012.09841)） | 应读（11 章必读） | 自编码器重建模糊 | 感知损失 + patch 对抗损失 + 自适应权重 | 论文式 (5)–(7) | — |
@@ -609,9 +621,9 @@ VQGAN（Esser et al. 2021）的做法成了标准配方：重建损失换成感�
 
 ### 10.3 应读论文怎么读
 
-- **Towards Principled Methods（1701.04862）。** 读 §2。§2.1 的定理 2.1、2.2 说支撑不相交或落在不对齐的低维流形上时存在完美判别器，引理 1 说生成器的像是低维的。§2.2.1 的定理 2.4 是饱和损失的梯度消失；§2.2.2 的定理 2.5 是本章 §4.3 推导的结果，定理 2.6 是非饱和损失的不稳定。记号：$`\mathbb P_r`$ 是 $`p_{\mathrm{data}}`$，$`\mathbb P_g`$ 是 $`p_g`$。§3 的加噪方案读到定理 3.2 即可。
+- **Towards Principled Methods（1701.04862）。** 读 §2。§2 开头的引理 1 说生成器的像是低维的；§2.1 的定理 2.1、2.2 说支撑不相交或落在不对齐的低维流形上时存在完美判别器，定理 2.3 说这时 JS 散度恒为 $`\log2`$、两个方向的 KL 为无穷（本章 §5.1）。§2.2.1 的定理 2.4 是饱和损失的梯度消失；§2.2.2 的定理 2.5 是本章 §4.3 推导的结果，定理 2.6 是非饱和损失在判别器带噪声时的不稳定（Cauchy 分布的更新量）。记号：$`\mathbb P_r`$ 是 $`p_{\mathrm{data}}`$，$`\mathbb P_g`$ 是 $`p_g`$。§3 的加噪方案读到定理 3.2 即可。
 - **WGAN（1701.07875）。** §2 的 Example 1（平行线）是全文的核心例子，对应本章 §5.1 与练习 3；式 (1) 是 $`W_1`$ 的定义；定理 1 说 $`W_1`$ 关于 $`\theta`$ 连续且几乎处处可微，定理 2 比较几种距离诱导的拓扑强弱。§3 的式 (2) 是 KR 对偶，式 (3) 是参数化后的目标，定理 3 给出生成器梯度 $`-\mathbb E_z\nabla_\theta f(g_\theta(z))`$，Algorithm 1 的默认值是 RMSProp、学习率 $`5\times10^{-5}`$、$`c=0.01`$、$`n_{\mathrm{critic}}=5`$；图 2 是本章 §6.3 图的原型。记号：论文的 $`f_w`$ 是本章的 $`h_\phi`$，$`\gamma`$ 是 $`\pi`$。附录的证明可以跳过。
-- **WGAN-GP（1704.00028）。** §2.3 的命题 1 与推论 1 是本章 §6.4 的推导；§3 的图 1 展示权重裁剪的两个问题（§3.1 容量浪费，§3.2 梯度爆炸或消失）；§4 的式 (3) 是带惩罚的目标，Algorithm 1 的默认值是 $`\lambda=10`$、$`n_{\mathrm{critic}}=5`$、Adam（$`\alpha=10^{-4}`$，$`\beta_1=0`$，$`\beta_2=0.9`$）。§4 后半关于取点分布、不用 batch normalization、双侧惩罚的三段值得细读。记号：论文的 $`D`$ 是 critic，即本章的 $`h_\phi`$；$`\tilde x`$ 是生成样本。
+- **WGAN-GP（1704.00028）。** §2.3 的命题 1 与推论 1 是本章 §6.4 的推导；§3 的图 1 展示权重裁剪的两个问题（§3.1 容量浪费，§3.2 梯度爆炸或消失）；§4 的式 (3) 是带惩罚的目标，Algorithm 1 的默认值是 $`\lambda=10`$、$`n_{\mathrm{critic}}=5`$、Adam（$`\alpha=10^{-4}`$，$`\beta_1=0`$，$`\beta_2=0.9`$）。§4 后半的四段（取点分布、惩罚系数、critic 不用 batch normalization、双侧惩罚）值得细读。记号：论文的 $`D`$ 是 critic，即本章的 $`h_\phi`$；$`\tilde x`$ 是生成样本。
 - **StyleGAN2（1912.04958）。** 先看 StyleGAN 论文的架构图了解 mapping network 与风格调制，再读本文 §2（权重解调，式 1–3）、§3（lazy regularization 与路径长度正则，式 4）、§4（去掉渐进式训练）。§5 的图像投影可以先跳过。训练损失在附录 B：非饱和损失加 R1。
 - **StyleGAN-XL 与 GigaGAN。** 读摘要与方法概览图，知道它们各自为了扩大规模加了哪些部件即可。
 
@@ -631,7 +643,17 @@ $`a(D-1)^2+bD^2`$，
 
 $`D^*=a/(a+b)=p_{\mathrm{data}}/(p_{\mathrm{data}}+p_g)`$，
 
-与原始 GAN 相同。生成器最小化 $`\mathbb E_z[(D(g(z))-1)^2]`$，对判别器输出的导数是 $`2(D-1)`$：输出离目标值 1 越远，梯度越大，没有 sigmoid 的饱和。它对应的仍是一个逐点比较密度的散度（适当的标签取值下是 Pearson $`\chi^2`$），支撑不相交时同样没有随距离变化的信号。
+与原始 GAN 相同。生成器最小化 $`\mathbb E_z[(D(g(z))-1)^2]`$，对判别器输出的导数是 $`2(D-1)`$：输出离目标值 1 越远，梯度越大，没有 sigmoid 的饱和。它对应的仍是一个逐点比较密度的散度，支撑不相交时同样没有随距离变化的信号。
+
+散度的具体形式取决于标签。LSGAN 的一般写法是判别器把假、真样本分别回归到 $`a_{\mathrm f}`$、$`b_{\mathrm r}`$，生成器希望假样本得到 $`c_{\mathrm g}`$。同样逐点最小化得
+
+$`D^*=(b_{\mathrm r}\,p_{\mathrm{data}}+a_{\mathrm f}\,p_g)/(p_{\mathrm{data}}+p_g)`$。
+
+取 $`(a_{\mathrm f},b_{\mathrm r},c_{\mathrm g})=(-1,1,0)`$，则 $`D^*=(p_{\mathrm{data}}-p_g)/(p_{\mathrm{data}}+p_g)`$。给生成器目标补上一项与生成器无关的真样本项，代入 $`D^*`$：
+
+$`\mathbb E_{p_{\mathrm{data}}}[D^{*2}]+\mathbb E_{p_g}[D^{*2}]=\int\frac{(p_{\mathrm{data}}-p_g)^2}{p_{\mathrm{data}}+p_g}\,\mathrm dx=\chi^2_{\mathrm{Pearson}}(p_{\mathrm{data}}+p_g\,\Vert\,2p_g)`$。
+
+这是 LSGAN §3.2.2 的结果，条件是 $`b_{\mathrm r}-c_{\mathrm g}=1`$、$`b_{\mathrm r}-a_{\mathrm f}=2`$。本题的 0–1 编码 $`(0,1,1)`$ 不满足这个条件，论文的实验用的却正是它（两种编码效果相近）。
 
 </details>
 
@@ -717,11 +739,11 @@ $`x`$ 的系数为正：它在 $`x_c=\theta/(1-s^2)`$ 处为零，样本被推�
 
 答案：(a) 的误差是条件方差
 
-$`\mathbb E[\Vert x-\mu\Vert^2\mid c]=\sigma_c^2`$。
+$`\mathbb E[\Vert x-\mu\Vert^2\mid c]=V_c`$。
 
 (b) 中 $`\hat x`$ 与 $`x`$ 在给定 $`c`$ 时独立同分布，展开平方，交叉项的期望是两个零均值独立量乘积的期望，为零：
 
-$`\mathbb E\Vert x-\hat x\Vert^2=\mathbb E\Vert x-\mu\Vert^2+\mathbb E\Vert\hat x-\mu\Vert^2=2\sigma_c^2`$。
+$`\mathbb E\Vert x-\hat x\Vert^2=\mathbb E\Vert x-\mu\Vert^2+\mathbb E\Vert\hat x-\mu\Vert^2=2V_c`$。
 
 所以输出“一个真实可能的样本”的失真是最小失真的两倍。§9.2 的实验里解码器是确定性的，对每个 $`c`$ 固定选一个分支，期望误差同样是两倍，MSE 从 1.99 变成 3.92。这说明用 PSNR 这类失真指标评价带对抗损失的解码器会低估它，14 章讨论该用什么指标。
 
@@ -740,8 +762,8 @@ $`\mathbb E\Vert x-\hat x\Vert^2=\mathbb E\Vert x-\mu\Vert^2+\mathbb E\Vert\hat 
 | 平移耦合给上界，Jensen 给下界 | 两个相距 $`\theta`$ 的同形分布 $`W_1=\lvert\theta\rvert`$ |
 | 1-Lipschitz 的 $`h`$ 与任意耦合 $`\pi`$：$`\mathbb E_\pi[h(x)-h(y)]\le\mathbb E_\pi\Vert x-y\Vert`$ | KR 对偶的弱对偶方向；去掉约束上确界为无穷；$`K`$-Lipschitz 给 $`K\cdot W_1`$ |
 | 最优处 $`h^*(x)-h^*(y)=\Vert x-y\Vert`$，沿线段拆成两段 | 线段上 $`\nabla h^*`$ 是单位向量 ⇒ 梯度惩罚 $`(\Vert\nabla h\Vert-1)^2`$ |
-| 固定 $`h`$，逐个 $`z`$ 最小化 $`\ell(h(g(z)))`$ | 最优回应是点质量；$`\max\min`$ 次序 ⇒ 模式崩溃与追逐 |
-| $`h^*=\log p_{\mathrm{data}}-\log p_g`$ 求梯度 | 生成样本沿两个 score 之差移动；梯度是局部的 |
+| 固定 $`h`$，逐个 $`z`$ 最小化 $`\rho(h(g(z)))`$ | 最优回应是点质量；$`\max\min`$ 次序 ⇒ 模式崩溃与追逐 |
+| $`h^*=\log p_{\mathrm{data}}-\log p_g`$ 求梯度 | $`\nabla_xh^*=\nabla\log p_{\mathrm{data}}-\nabla\log p_g`$；沿它走（权重 1）是对 $`D_{\mathrm{KL}}(p_g\Vert p_{\mathrm{data}})`$ 做梯度下降；梯度是局部的 |
 | 平方误差的最优解是条件均值 | 回归 ⇒ 模糊；对抗项把输出推回数据上，MSE 最多翻倍 |
 
 ## 一段话总结
@@ -760,10 +782,11 @@ GAN 把生成看成一步运输 $`x=g_\theta(z)`$，不写密度，用一个同�
 - Chan et al., *Efficient Geometry-aware 3D Generative Adversarial Networks*（EG3D）, CVPR 2022，[arXiv:2112.07945](https://arxiv.org/abs/2112.07945)；Chan et al., *pi-GAN*, CVPR 2021，[arXiv:2012.00926](https://arxiv.org/abs/2012.00926)。
 - Sauer, Schwarz, Geiger, *StyleGAN-XL: Scaling StyleGAN to Large Diverse Datasets*, SIGGRAPH 2022，[arXiv:2202.00273](https://arxiv.org/abs/2202.00273)。
 - Kang, Zhu, Zhang, Park, Shechtman, Paris, Park, *Scaling up GANs for Text-to-Image Synthesis*, CVPR 2023，[arXiv:2303.05511](https://arxiv.org/abs/2303.05511)。
-- Radford, Metz, Chintala, *DCGAN*, [arXiv:1511.06434](https://arxiv.org/abs/1511.06434)；Salimans et al., *Improved Techniques for Training GANs*, [arXiv:1606.03498](https://arxiv.org/abs/1606.03498)；Nowozin, Cseke, Tomioka, *f-GAN*, [arXiv:1606.00709](https://arxiv.org/abs/1606.00709)；Sønderby et al., *Amortised MAP Inference for Image Super-resolution*, [arXiv:1610.04490](https://arxiv.org/abs/1610.04490)；Mao et al., *LSGAN*, [arXiv:1611.04076](https://arxiv.org/abs/1611.04076)；Metz et al., *Unrolled GAN*, [arXiv:1611.02163](https://arxiv.org/abs/1611.02163)；Heusel et al., *TTUR*, [arXiv:1706.08500](https://arxiv.org/abs/1706.08500)；Karras et al., *ProGAN*, [arXiv:1710.10196](https://arxiv.org/abs/1710.10196)；Mescheder, Geiger, Nowozin, [arXiv:1801.04406](https://arxiv.org/abs/1801.04406)；Miyato et al., *Spectral Normalization*, [arXiv:1802.05957](https://arxiv.org/abs/1802.05957)；Brock, Donahue, Simonyan, *BigGAN*, [arXiv:1809.11096](https://arxiv.org/abs/1809.11096)。
+- Radford, Metz, Chintala, *DCGAN*, [arXiv:1511.06434](https://arxiv.org/abs/1511.06434)；Salimans et al., *Improved Techniques for Training GANs*, [arXiv:1606.03498](https://arxiv.org/abs/1606.03498)；Nowozin, Cseke, Tomioka, *f-GAN*, [arXiv:1606.00709](https://arxiv.org/abs/1606.00709)；Sønderby et al., *Amortised MAP Inference for Image Super-resolution*, [arXiv:1610.04490](https://arxiv.org/abs/1610.04490)；Mao et al., *Least Squares Generative Adversarial Networks*（LSGAN）, [arXiv:1611.04076](https://arxiv.org/abs/1611.04076)：§3.2.2 式 (4)–(7)、§3.2.3 式 (8)–(9)；Metz et al., *Unrolled GAN*, [arXiv:1611.02163](https://arxiv.org/abs/1611.02163)；Heusel et al., *TTUR*, [arXiv:1706.08500](https://arxiv.org/abs/1706.08500)；Karras et al., *ProGAN*, [arXiv:1710.10196](https://arxiv.org/abs/1710.10196)；Mescheder, Geiger, Nowozin, [arXiv:1801.04406](https://arxiv.org/abs/1801.04406)；Miyato et al., *Spectral Normalization*, [arXiv:1802.05957](https://arxiv.org/abs/1802.05957)；Brock, Donahue, Simonyan, *BigGAN*, [arXiv:1809.11096](https://arxiv.org/abs/1809.11096)。
+- Lucic, Kurach, Michalski, Gelly, Bousquet, *Are GANs Created Equal? A Large-Scale Study*, NeurIPS 2018，[arXiv:1711.10337](https://arxiv.org/abs/1711.10337)；Kurach, Lucic, Zhai, Michalski, Gelly, *A Large-Scale Study on Regularization and Normalization in GANs*, ICML 2019，[arXiv:1807.04720](https://arxiv.org/abs/1807.04720)：§3.1、§6；Lim, Ye, *Geometric GAN*（hinge 损失）, [arXiv:1705.02894](https://arxiv.org/abs/1705.02894)。
 - Blau, Michaeli, *The Perception-Distortion Tradeoff*, CVPR 2018，[arXiv:1711.06077](https://arxiv.org/abs/1711.06077)。
 - Esser, Rombach, Ommer, *Taming Transformers for High-Resolution Image Synthesis*（VQGAN）, CVPR 2021，[arXiv:2012.09841](https://arxiv.org/abs/2012.09841)：§3.1 式 (4)–(7)。
-- Dhariwal, Nichol, *Diffusion Models Beat GANs on Image Synthesis*, NeurIPS 2021，[arXiv:2105.05233](https://arxiv.org/abs/2105.05233)；Xiao, Kreis, Vahdat, *Tackling the Generative Learning Trilemma with Denoising Diffusion GANs*, ICLR 2022，[arXiv:2112.07804](https://arxiv.org/abs/2112.07804)。
+- Dhariwal, Nichol, *Diffusion Models Beat GANs on Image Synthesis*, NeurIPS 2021，[arXiv:2105.05233](https://arxiv.org/abs/2105.05233)：表 5；Razavi, van den Oord, Vinyals, *Generating Diverse High-Fidelity Images with VQ-VAE-2*, [arXiv:1906.00446](https://arxiv.org/abs/1906.00446)；Xiao, Kreis, Vahdat, *Tackling the Generative Learning Trilemma with Denoising Diffusion GANs*, ICLR 2022，[arXiv:2112.07804](https://arxiv.org/abs/2112.07804)。
 - Sauer, Lorenz, Blattmann, Rombach, *Adversarial Diffusion Distillation*, 2023，[arXiv:2311.17042](https://arxiv.org/abs/2311.17042)；Yin et al., *One-step Diffusion with Distribution Matching Distillation*, CVPR 2024，[arXiv:2311.18828](https://arxiv.org/abs/2311.18828)；Yin et al., *Improved Distribution Matching Distillation for Fast Image Synthesis*, NeurIPS 2024，[arXiv:2405.14867](https://arxiv.org/abs/2405.14867)。
 - Villani, *Optimal Transport: Old and New*, Springer 2009：第 5 章（Kantorovich 对偶）、第 6 章（Wasserstein 距离）。
 

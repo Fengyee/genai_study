@@ -294,15 +294,15 @@ def posterior_mean_blur(path, n=96, cutoff=6):
 
 # ---------------------------------------------------------------- 6. channels vs generability
 D_SIG = 64
-LAM = (1.0 + torch.arange(D_SIG)) ** -1.0                         # std of principal component i
+NU = (1.0 + torch.arange(D_SIG)) ** -1.0                         # std of principal component i
 PATTERN = torch.sign(torch.randn(8, D_SIG, generator=torch.Generator().manual_seed(123)))
 
 
 def pc_data(n, gen):
-    """8 classes; every principal component is bimodal, with std LAM[i] (variance ~ 1/i^2)."""
+    """8 classes; every principal component is bimodal, with std NU[i] (variance ~ 1/i^2)."""
     k = torch.randint(0, 8, (n,), generator=gen)
     c = PATTERN[k] * 0.9 + 0.45 * torch.randn(n, D_SIG, generator=gen)
-    return c / np.sqrt(0.81 + 0.2025) * LAM
+    return c / np.sqrt(0.81 + 0.2025) * NU
 
 
 def sliced_w2(a, b, gen, n_proj=256):
@@ -318,7 +318,7 @@ def latent_flow(d, width, seed, steps=2000):
     net = nn.Sequential(nn.Linear(d + 1, width), nn.SiLU(), nn.Linear(width, width), nn.SiLU(), nn.Linear(width, d))
     opt = torch.optim.Adam(net.parameters(), 1e-3)
     for _ in range(steps):
-        z = pc_data(256, gen)[:, :d] / LAM[:d]                    # encoder: PCA + per-channel scaling
+        z = pc_data(256, gen)[:, :d] / NU[:d]                    # encoder: PCA + per-channel scaling
         t, eps = torch.rand(256, 1, generator=gen), torch.randn(256, d, generator=gen)
         loss = (net(torch.cat([t * z + (1 - t) * eps, t], 1)) - (z - eps)).square().mean()
         opt.zero_grad()
@@ -331,13 +331,13 @@ def latent_flow(d, width, seed, steps=2000):
             z = z + net(torch.cat([z, torch.full((n, 1), j / 100)], 1)) / 100
     real, real2 = pc_data(n, gen), pc_data(n, gen)
     gen_x, rec = torch.zeros(n, D_SIG), real2.clone()
-    gen_x[:, :d] = z * LAM[:d]                                    # decoder: undo scaling, zero-fill
+    gen_x[:, :d] = z * NU[:d]                                    # decoder: undo scaling, zero-fill
     rec[:, d:] = 0
     return np.array([
         (real2 - rec).square().sum(1).mean().item(),              # reconstruction MSE
         sliced_w2(rec, real, gen),                                # distance of reconstructions to data
         sliced_w2(gen_x, real, gen),                              # distance of generations to data
-        sliced_w2(z[:, :4], real[:, :4] / LAM[:4], gen)])         # error on the 4 leading components
+        sliced_w2(z[:, :4], real[:, :4] / NU[:4], gen)])         # error on the 4 leading components
 
 
 def channels_tradeoff(path):
