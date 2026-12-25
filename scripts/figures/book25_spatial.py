@@ -134,9 +134,9 @@ def token_merging(img, path):
     ax[0].set_title("合并 50% token：颜色是所在组的大小")
     ax[0].set_xticks([]), ax[0].set_yticks([])
     fig.colorbar(im, ax=ax[0], shrink=0.8, label="组内 token 数（未着色 = 没被合并）")
-    ax[1].plot(ratios * 100, res["random"] * 100, "-^", color=C_REF, label="随机挑选被合并的 token")
-    ax[1].plot(ratios * 100, res["noprop"] * 100, "-s", color=C_B, label="按相似度合并，不加 log s")
-    ax[1].plot(ratios * 100, res["prop"] * 100, "-o", color=C_A, label="按相似度合并 + log s 修正")
+    ax[1].plot(ratios * 100, res["random"] * 100, "-^", color=C_REF, label="随机挑选 + log 组大小")
+    ax[1].plot(ratios * 100, res["noprop"] * 100, "-s", color=C_B, label="按相似度挑选，不修正")
+    ax[1].plot(ratios * 100, res["prop"] * 100, "-o", color=C_A, label="按相似度挑选 + log 组大小")
     ax[1].set_xlabel("被合并掉的 token 比例（%）"), ax[1].set_ylabel("注意力输出的相对误差（%）")
     ax[1].set_title("该合并谁、要不要按大小修正"), ax[1].legend(), ax[1].grid(alpha=0.3)
     keep = 1 - ratios
@@ -171,6 +171,10 @@ def local_attention(img, path):
         rel = np.linalg.norm(out - full) / np.linalg.norm(full)
         curve.append((r, (1 - kept).mean(), rel, keep.mean()))
         print(f"  R={r:2d}  dropped {(1 - kept).mean():.4f}  rel err {rel:.4f}  keys kept {keep.mean():.3f}")
+        sq = ((out - full) ** 2).sum(1)
+        worst = np.argsort(-sq)[:len(sq) // 10]
+        print(f"        median query rel err {np.median(np.sqrt(sq) / np.linalg.norm(full, axis=1)):.4f}; "
+              f"worst 10% of queries hold {sq[worst].sum() / sq.sum():.3f} of the squared error, dropped mass {(1 - kept)[worst].mean():.3f}")
     z = np.logspace(-3, 0, 20)
     ax[0].loglog(z, 2 * z, "k--", lw=1.5, label="上界 2(1−P)")
     ax[0].set_xlim(1e-3, 1.2), ax[0].set_ylim(1e-6, 4)
