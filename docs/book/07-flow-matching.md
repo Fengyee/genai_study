@@ -2,7 +2,18 @@
 
 **先修：** 条件期望与高斯分布（[01 概率工具](01-probability-tools.md)）；连续归一化流与瞬时变量替换（[02 似然模型](02-likelihood-models.md)）；score 与去噪的关系（[04 Score 与 Langevin](04-score-langevin.md)）；Fokker–Planck 方程与概率流 ODE（[06 SDE 统一视角](06-sde-probability-flow.md)）。用到时会就地复述结论。符号见[符号表](../notation.md)：本章时间 $`t\in[0,1]`$，**0 是噪声、1 是数据**，与 DDPM 的时间方向相反。
 
-**本章的记号。** $`x\sim p_{\mathrm{data}}`$ 是数据样本，$`\epsilon\sim\mathcal N(0,I)`$ 是噪声，$`x_t`$ 是路径上的随机状态，$`y`$ 表示空间中一个固定位置（写 $`x_t=y`$ 表示“路径在时刻 $`t`$ 经过 $`y`$”）。$`p_t`$ 是 $`x_t`$ 的密度，所以 $`p_0=\mathcal N(0,I)`$，$`p_1=p_{\mathrm{data}}`$。$`v_t(y)`$ 是边缘速度场，$`v_t(y\mid x)`$ 是以数据 $`x`$ 为条件的条件速度，$`v_\theta(x_t,t)`$ 是网络；不强调自变量时把边缘速度场简写成 $`v`$。05、06、08 章把干净数据写作 $`x_0`$；本章的下标是流时间、$`t=0`$ 是噪声，所以数据不带下标，噪声端一律写 $`\epsilon`$，不出现 $`x_0`$。
+**本章的记号。**
+
+| 符号 | 含义 |
+| --- | --- |
+| $`x\sim p_{\mathrm{data}}`$，$`\epsilon\sim\mathcal N(0,I)`$ | 数据样本；噪声样本 |
+| $`x_t`$，$`p_t`$ | 时刻 $`t`$ 的随机状态，它的密度；$`p_0=\mathcal N(0,I)`$，$`p_1=p_{\mathrm{data}}`$ |
+| $`y`$ | 空间中一个固定位置；$`x_t=y`$ 读作“路径在时刻 $`t`$ 经过 $`y`$” |
+| $`v_t(y\mid x)`$ | 条件速度：已知终点是数据 $`x`$ 时，在 $`y`$ 处该走多快 |
+| $`v_t(y)`$ | 边缘速度：不知道终点时，在 $`y`$ 处该走多快；不强调自变量时简写成 $`v`$ |
+| $`v_\theta(x_t,t)`$ | 用来拟合边缘速度的网络 |
+
+字母上方的点表示对时间求导，$`\dot x_t=\mathrm dx_t/\mathrm dt`$。05、06、08 章把干净数据写作 $`x_0`$；本章 $`t=0`$ 是噪声，所以数据不带下标，噪声一律写 $`\epsilon`$。如果你的笔记用 $`\epsilon-x_0`$ 作速度，[§4.1](#41-两个损失) 有两行对照。
 
 ## 本章带走的五件事
 
@@ -16,6 +27,16 @@
 
 每节末尾给出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
+## 先用大白话说一遍
+
+我们想把一团随机噪声点搬成数据的形状。办法是给空间里每个位置、每个时刻立一块路牌，写着“在这里该往哪走、走多快”。生成时，从随机位置出发，一路照路牌走。
+
+路牌怎么学？随机抽一个噪声点和一个数据点，连一条直线。沿途每个位置都得到一条建议：朝这个数据点走。许多直线会经过同一个位置，给出的建议互相矛盾。网络用平方误差去拟合这些建议，学到的就是它们的**平均**。
+
+本章最重要的结论是：照着平均路牌走，整团点在每个时刻的分布，与所有人各走各的直线时一模一样。所以终点的分布就是数据分布。
+
+代价是平均之后的路会拐弯：开始时方向不明，走近了才看清该去哪边。路越弯，求解时步数越多。后半章讲怎样换一种“谁配谁”的连线方式，让路变直。
+
 ## 1. 动机：能不能直接学速度场
 
 全书主线是把简单分布沿一条概率路径 $`p_t`$ 运输到数据分布。04–06 章的做法是：先定一个加噪 SDE，它决定了路径；网络学 score $`\nabla\log p_t`$；生成时解反向 SDE 或概率流 ODE。06 章结尾已经看到，生成其实只需要一个确定性的 ODE
@@ -24,7 +45,7 @@
 \frac{\mathrm d x_t}{\mathrm dt}=v_t(x_t),\qquad x_t\big|_{t=0}=\epsilon\sim\mathcal N(0,I).
 ```
 
-那么 SDE 只是得到 $`v`$ 的一种途径。本章换一条更短的路：
+这里 $`v_t`$ 是速度场，也就是“路牌”。SDE 只是得到它的一种途径。本章换一条更短的路：
 
 1. **路径自己定。** 不从 SDE 出发，直接规定样本怎样从噪声走到数据，例如走直线 $`x_t=(1-t)\epsilon+tx`$。
 2. **直接回归速度。** 网络 $`v_\theta(x_t,t)`$ 回归这条直线的速度 $`x-\epsilon`$。
@@ -38,17 +59,17 @@
 - 它和扩散模型是什么关系？（§5）
 - 条件路径是直线，学到的 ODE 轨迹却是弯的。怎样让它变直，从而少走几步？（§6–§8）
 
-02 章的连续归一化流也学一个 ODE，但用最大似然训练，每次参数更新都要解一遍 ODE 并估计散度。Flow matching 的训练不解 ODE，这是它能扩展到大模型的原因。
+02 章的连续归一化流也学一个 ODE，但用最大似然训练，每次参数更新都要解一遍 ODE 并估计散度。Flow matching 的监督信号来自我们自己规定的路径，$`x_t`$ 和速度都有闭式，训练不解 ODE，所以能扩展到大模型。
 
 ## 2. 连续性方程：速度场怎样搬运密度
 
-**问题。** 给定速度场 $`v_t(y)`$，让每个粒子按 $`\dot x_t=v_t(x_t)`$ 运动。粒子的密度 $`p_t`$ 怎样随时间变化？
+**问题。** 给定速度场 $`v_t(y)`$，让每个粒子按 $`\dot x_t=v_t(x_t)`$ 运动。粒子的密度 $`p_t`$ 怎样随时间变化？有了这个关系，才能检查“某个速度场是否真的把噪声搬成数据”。
 
 ### 2.1 一维：数盒子里的质量
 
 取一个小区间 $`[a,b]`$，里面的概率质量是 $`M(t)=\int_a^bp_t(y)\,\mathrm dy`$。粒子既不产生也不消失，所以 $`M`$ 的变化只能来自两端的进出。
 
-看左端点 $`a`$。在很短的时间 $`\mathrm dt`$ 内，速度为 $`v_t(a)`$ 的粒子移动 $`v_t(a)\,\mathrm dt`$，所以越过 $`a`$ 进入区间的，正是原来位于 $`a`$ 左侧、宽度 $`v_t(a)\,\mathrm dt`$ 的薄层里的粒子，质量为 $`p_t(a)\,v_t(a)\,\mathrm dt`$。右端点同理流出 $`p_t(b)\,v_t(b)\,\mathrm dt`$。乘积 $`p_tv`$ 叫**概率流**（flux）：单位时间穿过一点的质量。于是
+看左端点 $`a`$。在很短的时间 $`\mathrm dt`$ 内，速度为 $`v_t(a)`$ 的粒子移动 $`v_t(a)\,\mathrm dt`$，所以越过 $`a`$ 进入区间的，正是原来位于 $`a`$ 左侧、宽度 $`v_t(a)\,\mathrm dt`$ 的薄层里的粒子，质量为 $`p_t(a)\,v_t(a)\,\mathrm dt`$。右端点用同样的数法，流出 $`p_t(b)\,v_t(b)\,\mathrm dt`$（速度为负时式子自动变号，流入变成流出）。乘积 $`p_tv`$ 叫**概率流**（flux）：单位时间穿过一点的质量。于是
 
 ```math
 \frac{\mathrm dM}{\mathrm dt}=p_t(a)v_t(a)-p_t(b)v_t(b)=-\int_a^b\partial_y\big(p_t(y)\,v_t(y)\big)\,\mathrm dy .
@@ -60,13 +81,15 @@
 \partial_tp_t(y)=-\partial_y\big(p_t(y)\,v_t(y)\big).
 ```
 
+**代入数字。** 盒子是 $`[0,\,0.1]`$。左端密度 0.40、速度 1.0，右端密度 0.39、速度 0.8。每单位时间流入 $`0.40\times1.0=0.400`$，流出 $`0.39\times0.8=0.312`$，净增 0.088。除以盒宽 0.1，盒内平均密度以 0.88 的速率上升。前面的车慢下来，后面的车跟上来，中间就变挤。
+
 ![左：一维密度曲线下的一个小盒子，左边界流入 p·v，右边界流出 p·v，盒内质量的变化等于二者之差。右：高斯到高斯的直线路径在 t=0.4 时，密度的时间导数与负的概率流散度两条曲线完全重合](../assets/book07-continuity.png)
 
 右图是一次数值核对：噪声 $`\mathcal N(0,1)`$、数据 $`\mathcal N(1.5,0.5^2)`$、直线路径，用 §3 的速度场算 $`-\partial_y(p_tv)`$，与对 $`p_t`$ 直接做时间差分的结果重合。
 
 ### 2.2 多维：散度
 
-$`D`$ 维时把区间换成一个小区域 $`\Omega`$，“两端的进出”换成穿过边界 $`\partial\Omega`$ 的净流出 $`\oint_{\partial\Omega}p_tv\cdot n\,\mathrm dS`$（$`n`$ 是外法向）。散度定理把边界积分变成体积分 $`\int_\Omega\nabla\cdot(p_tv)\,\mathrm dy`$，其中 $`\nabla\cdot w=\sum_i\partial w_i/\partial y_i`$。同样的论证给出**连续性方程**（continuity equation）：
+$`D`$ 维时把区间换成一个小区域 $`\Omega`$，“两端的进出”换成穿过边界 $`\partial\Omega`$ 的净流出 $`\oint_{\partial\Omega}p_tv\cdot n\,\mathrm dS`$（$`n`$ 是外法向）。散度定理把边界积分变成体积分 $`\int_\Omega\nabla\cdot(p_tv)\,\mathrm dy`$，其中散度 $`\nabla\cdot w=\sum_i\partial w_i/\partial y_i`$ 对任意向量场 $`w`$ 定义。同样的论证给出**连续性方程**（continuity equation）：
 
 ```math
 \partial_tp_t(y)+\nabla\cdot\big(p_t(y)\,v_t(y)\big)=0 .
@@ -74,14 +97,20 @@ $`D`$ 维时把区间换成一个小区域 $`\Omega`$，“两端的进出”换
 
 **直觉：** 某处密度下降的速率，等于概率流从那里向外发散的速率。$`\nabla\cdot(p_tv)>0`$ 的地方流出多于流入，密度下降。
 
-这个方程在本章的用法是双向的：
+这个方程可以双向使用：
 
 - **正向：** 粒子按 $`v`$ 运动，密度就满足连续性方程。
 - **反向：** 如果一族密度 $`p_t`$ 和一个速度场 $`v`$ 满足连续性方程，那么从 $`p_0`$ 采样、按 $`v`$ 解 ODE，时刻 $`t`$ 的样本就服从 $`p_t`$。这时说 **$`v`$ 生成 $`p_t`$**。适用条件：$`v`$ 对位置局部 Lipschitz，ODE 的解存在且唯一。
 
-所以要验证“一个速度场能把噪声变成数据”，只需验证它和一条两端正确的路径满足连续性方程。§3 就这样做。
+§3 用的是反向：验证速度场和一条两端正确的路径满足连续性方程，就证明了它能把噪声变成数据。
 
-**与 02 章的关系。** 把连续性方程的散度项展开，$`\partial_tp_t+v\cdot\nabla p_t=-p_t\,\nabla\cdot v`$，左边是 $`p_t`$ 沿轨迹的全导数。两边除以 $`p_t`$ 就是 02 章的瞬时变量替换公式 $`\tfrac{\mathrm d}{\mathrm dt}\log p_t(x_t)=-\nabla\cdot v_t(x_t)`$。二者是同一个守恒律的两种写法：连续性方程站在固定位置看，瞬时变量替换跟着粒子看。
+**与 02 章的关系。** 02 章的瞬时变量替换公式说：跟着一个粒子走，它所在处的对数密度按 $`-\nabla\cdot v`$ 变化。从连续性方程三步就能得到它。先用乘积求导 $`\nabla\cdot(p_tv)=v\cdot\nabla p_t+p_t\nabla\cdot v`$，连续性方程变成 $`\partial_tp_t+v\cdot\nabla p_t=-p_t\nabla\cdot v`$。再对 $`p_t(x_t)`$ 用链式法则并代入 $`\dot x_t=v`$：$`\tfrac{\mathrm d}{\mathrm dt}p_t(x_t)=\partial_tp_t+v\cdot\nabla p_t`$，正是左边。最后除以 $`p_t`$：
+
+```math
+\frac{\mathrm d}{\mathrm dt}\log p_t(x_t)=-\nabla\cdot v_t(x_t).
+```
+
+例如一维的 $`v(y)=y`$：$`\nabla\cdot v=1`$，粒子间距按 $`e^t`$ 拉大，密度按 $`e^{-t}`$ 下降。两个公式是同一个守恒律：连续性方程站在固定位置看，瞬时变量替换跟着粒子看。
 
 **速度场不唯一。** 给 $`v`$ 加上任何满足 $`\nabla\cdot(p_tw)=0`$ 的场 $`w`$，连续性方程照样成立。例如二维标准高斯上绕原点的匀速旋转：每个粒子都在动，密度不变。同一条概率路径可以由很多速度场生成，它们的边缘相同，粒子的去向不同。这是 §6 讨论“耦合”的伏笔。
 
@@ -91,7 +120,7 @@ $`D`$ 维时把区间换成一个小区域 $`\Omega`$，“两端的进出”换
 
 ### 3.1 条件路径：一对端点一条直线
 
-抽一对端点 $`(\epsilon,x)`$，先设二者独立（联合分布 $`\pi=\mathcal N(0,I)\times p_{\mathrm{data}}`$；§6 起换成别的**耦合**）。用直线把它们连起来：
+抽一对端点 $`(\epsilon,x)`$。“谁和谁配成一对”由联合分布 $`\pi`$ 决定，它叫**耦合**（coupling）。先设二者独立，即 $`\pi=\mathcal N(0,I)\times p_{\mathrm{data}}`$；§6 起换成别的耦合。用直线把它们连起来：
 
 ```math
 x_t=(1-t)\,\epsilon+t\,x,\qquad \frac{\mathrm dx_t}{\mathrm dt}=x-\epsilon .
@@ -105,7 +134,7 @@ x_t=(1-t)\,\epsilon+t\,x,\qquad \frac{\mathrm dx_t}{\mathrm dt}=x-\epsilon .
 x-\epsilon=\frac{x-x_t}{1-t}\quad\Longrightarrow\quad v_t(y\mid x):=\frac{x-y}{1-t},
 ```
 
-即“从位置 $`y`$ 出发，以剩余时间 $`1-t`$ 匀速赶到 $`x`$ 所需的速度”。Flow Matching 论文用的是这种写法（论文记作 $`u_t(x\mid x_1)`$），本章两种都用：沿一条给定的路径看是 $`\dot x_t=x-\epsilon`$，站在固定位置看是 $`v_t(y\mid x)`$。
+即“从位置 $`y`$ 出发，用剩余时间 $`1-t`$ 匀速赶到 $`x`$ 所需的速度”。例如 $`\epsilon=-1`$、$`x=2`$、$`t=0.75`$：位置是 $`0.25\times(-1)+0.75\times2=1.25`$，两种写法都给出 $`2-(-1)=3=(2-1.25)/0.25`$。Flow Matching 论文用的是这种写法（论文记作 $`u_t(x\mid x_1)`$），本章两种都用：沿一条给定的路径看是 $`\dot x_t=x-\epsilon`$，站在固定位置看是 $`v_t(y\mid x)`$。
 
 ### 3.2 边缘路径
 
@@ -127,7 +156,7 @@ v_t(y)=\mathbb E\big[\,x-\epsilon\ \big|\ x_t=y\,\big].
 
 它与边缘路径 $`p_t`$ 满足连续性方程，因此生成 $`p_t`$。
 
-**推导。** 直接对密度求导不方便（点质量没有密度），改为考察任意一个光滑、在远处为零的测试函数 $`\varphi`$ 的期望 $`\mathbb E[\varphi(x_t)]`$ 怎样变化（06 章推 Fokker–Planck 方程用的是同一个办法）。知道了所有 $`\varphi`$ 的期望，就知道了分布。
+**推导。** 要证明的是 $`(p_t,v_t)`$ 满足 §2 的连续性方程。直接对密度求导不方便（点质量没有密度），所以换一个量来盯：任取一个光滑、在远处为零的**测试函数** $`\varphi`$，看期望 $`\mathbb E[\varphi(x_t)]`$ 怎样随时间变化。$`\varphi`$ 可以取成“在某个小区域里接近 1、外面是 0”的鼓包，这时期望就是该区域里的概率。所以知道了所有 $`\varphi`$ 的期望，就知道了分布。
 
 第一步，对时间求导。$`x_t`$ 对 $`t`$ 可导，链式法则给出 $`\tfrac{\mathrm d}{\mathrm dt}\varphi(x_t)=\nabla\varphi(x_t)\cdot(x-\epsilon)`$，求导与期望交换次序：
 
@@ -135,7 +164,7 @@ v_t(y)=\mathbb E\big[\,x-\epsilon\ \big|\ x_t=y\,\big].
 \frac{\mathrm d}{\mathrm dt}\mathbb E\big[\varphi(x_t)\big]=\mathbb E\big[\nabla\varphi(x_t)\cdot(x-\epsilon)\big].
 ```
 
-第二步，全期望公式 $`\mathbb E[A]=\mathbb E\big[\mathbb E[A\mid x_t]\big]`$。先以 $`x_t`$ 为条件取期望，此时 $`\nabla\varphi(x_t)`$ 是已知量，可以提到条件期望外面：
+第二步，用全期望公式 $`\mathbb E[A]=\mathbb E\big[\mathbb E[A\mid x_t]\big]`$，把端点的速度换成只依赖位置的速度。先以 $`x_t`$ 为条件取期望，此时 $`\nabla\varphi(x_t)`$ 是已知量，可以提到条件期望外面：
 
 ```math
 \mathbb E\big[\nabla\varphi(x_t)\cdot(x-\epsilon)\big]
@@ -143,7 +172,7 @@ v_t(y)=\mathbb E\big[\,x-\epsilon\ \big|\ x_t=y\,\big].
 =\mathbb E\big[\nabla\varphi(x_t)\cdot v_t(x_t)\big].
 ```
 
-第三步，把对 $`x_t`$ 的期望写成对密度 $`p_t`$ 的积分，再分部积分把导数从 $`\varphi`$ 挪到 $`p_tv_t`$ 上。$`\varphi`$ 在远处为零，所以没有边界项：
+第三步，把对 $`x_t`$ 的期望写成对密度 $`p_t`$ 的积分，再分部积分把导数从 $`\varphi`$ 挪到 $`p_tv_t`$ 上。多维的分部积分就是对 $`\nabla\cdot(\varphi\,p_tv_t)=\nabla\varphi\cdot p_tv_t+\varphi\,\nabla\cdot(p_tv_t)`$ 两边在全空间积分；$`\varphi`$ 在远处为零，左边积分为零，于是
 
 ```math
 \mathbb E\big[\nabla\varphi(x_t)\cdot v_t(x_t)\big]=\int\nabla\varphi(y)\cdot v_t(y)\,p_t(y)\,\mathrm dy=-\int\varphi(y)\,\nabla\cdot\big(p_t(y)\,v_t(y)\big)\,\mathrm dy .
@@ -157,11 +186,13 @@ v_t(y)=\mathbb E\big[\,x-\epsilon\ \big|\ x_t=y\,\big].
 
 所以方括号处处为零，这就是连续性方程。
 
-整个推导只用了两件事：路径对 $`t`$ 可导，以及全期望公式。它没有用到直线、高斯或独立性。**对任何可导的条件路径和任何耦合，“条件速度的后验平均”都生成对应的边缘路径。** 后面换路径（§5）、换耦合（§6–§8）时不必重推。
+**直觉：** 分布只关心“此刻有多少质量以什么平均速度穿过这里”，不关心每个粒子各自要去哪。一半粒子以 $`+3`$、一半以 $`-1`$ 穿过同一点，与所有粒子都以 $`+1`$ 穿过，净流量相同，密度的变化也相同。
+
+整个推导只用了路径对 $`t`$ 可导和全期望公式，没有用到直线、高斯或独立性。**对任何可导的条件路径和任何耦合，“条件速度的后验平均”都生成对应的边缘路径。** 后面换路径（§5）、换耦合（§6–§8）时不必重推。
 
 ### 3.4 直觉：后验平均
 
-“以 $`x_t=y`$ 为条件”的含义是：在所有经过 $`(y,t)`$ 的条件路径里，按它们出现的概率加权。写成对数据的积分，用 §3.1 的第二种写法：
+“以 $`x_t=y`$ 为条件”的含义是：在所有经过 $`(y,t)`$ 的条件路径里，按它们出现的概率加权。写成对数据的积分，用 §3.1 的第二种写法；后面的权重由 Bayes 公式给出（先验乘似然，再归一化）：
 
 ```math
 v_t(y)=\int v_t(y\mid x)\ p(x\mid x_t=y)\,\mathrm dx=\int\frac{x-y}{1-t}\ p(x\mid x_t=y)\,\mathrm dx,\qquad
@@ -172,7 +203,14 @@ p(x\mid x_t=y)=\frac{p_{\mathrm{data}}(x)\,\mathcal N\big(y;\,tx,\,(1-t)^2I\big)
 
 ![左：二维八高斯上独立配对的 150 条条件直线，互相交叉。中：t=0.5 时一个位置上，去各模式的条件速度按后验权重 0.46、0.43、0.06、0.05 加权，黑色箭头是它们的平均即边缘速度。右：同一批噪声沿边缘速度场积分出的 ODE 轨迹，轨迹弯折后汇入各个模式，不再是左图的直线](../assets/book07-paths-2d.png)
 
-用蒙特卡洛直接验证这个平均。数据等概率取 $`\pm1.5`$，统计所有在 $`t=0.45`$ 经过 $`0.35`$ 附近的条件路径：
+**手算一个位置。** 一维，数据等概率取 $`\pm1.5`$，站在 $`y=0.35`$、$`t=0.45`$。
+
+- 两个高斯团的中心是 $`\pm1.5\times0.45=\pm0.675`$，标准差都是 $`1-t=0.55`$。
+- $`y`$ 到两个中心的距离是 0.325 和 1.025，似然正比于 $`e^{-(0.325/0.55)^2/2}=0.840`$ 和 $`e^{-(1.025/0.55)^2/2}=0.176`$。归一化后，去 $`+1.5`$ 的权重是 0.827，去 $`-1.5`$ 的是 0.173。
+- 两个条件速度是 $`(1.5-0.35)/0.55=2.09`$ 和 $`(-1.5-0.35)/0.55=-3.36`$。
+- 边缘速度是 $`0.827\times2.09-0.173\times3.36\approx1.15`$。
+
+用蒙特卡洛核对：统计所有在 $`t=0.45`$ 经过 $`0.35`$ 附近的条件路径。
 
 ```python
 import numpy as np
@@ -191,7 +229,7 @@ v_cond = (m - x_query) / (1 - t)                   # [-3.36, 2.09]：v_t(y|x = m
 print(w @ v_cond)                                  # 1.145：后验平均 v_t(y)
 ```
 
-去 $`-1.5`$ 的路径速度是 $`-3.36`$，去 $`+1.5`$ 的是 $`+2.09`$；没有任何一条条件路径的速度是 1.14，它只是平均。
+没有任何一条条件路径的速度是 1.14，它只是平均。
 
 ### 3.5 条件路径交叉，边缘轨迹不交叉
 
@@ -199,7 +237,7 @@ print(w @ v_cond)                                  # 1.145：后验平均 v_t(y)
 
 ![左：一维时空图上的条件直线，去 +1.5 的蓝线与去 −1.5 的橙线大量交叉；黑点处两族直线的后验权重为 0.82 和 0.18，黑箭头是加权平均斜率。右：同一批起点沿边缘速度场的 ODE 轨迹，全部弯曲且互不相交，上半部分的起点去 +1.5，下半部分去 −1.5](../assets/book07-crossing-1d.png)
 
-**条件路径会交叉。** 每对端点有自己的 ODE $`\dot x_t=x-\epsilon`$，不同的对之间没有约束。左图的黑点处，同一时刻、同一位置有两个不同的速度。
+**条件路径会交叉。** 每对端点有自己的 ODE $`\dot x_t=x-\epsilon`$，不同的对之间没有约束。左图的黑点处，同一时刻、同一位置有两个不同的速度（图中的数据模式带一点宽度，权重与上面的手算略有出入）。
 
 **边缘 ODE 的轨迹不会交叉。** 边缘 ODE 只有一个速度场。若两条轨迹在某时刻到达同一位置，它们从那一刻起满足同一个方程、同一个初值，由 ODE 解的唯一性，二者是同一条轨迹（向前向后都是）。所以在时空图上不同轨迹不相交。在二维平面图上，两条轨迹可以在**不同时刻**经过同一位置，那不算交叉。
 
@@ -209,13 +247,17 @@ print(w @ v_cond)                                  # 1.145：后验平均 v_t(y)
 
 ### 3.6 能算到底的例子：高斯到高斯
 
-噪声 $`\epsilon\sim\mathcal N(0,I)`$，数据 $`x\sim\mathcal N(m,s^2I)`$，二者独立。$`x_t`$ 是独立高斯的线性组合，所以 $`x_t\sim\mathcal N(tm,\,q_tI)`$，其中 $`q_t=(1-t)^2+t^2s^2`$。$`(x-\epsilon,\,x_t)`$ 联合高斯，逐坐标的协方差是 $`\mathrm{Cov}(x-\epsilon,\,x_t)=ts^2-(1-t)`$，恰好等于 $`\tfrac12\dot q_t`$。联合高斯的条件均值公式 $`\mathbb E[A\mid B=y]=\mathbb E[A]+\tfrac{\mathrm{Cov}(A,B)}{\mathrm{Var}(B)}(y-\mathbb E[B])`$ 给出
+这个例子把速度场和轨迹都写成公式，用来看清“条件路径直、边缘轨迹弯”。噪声 $`\epsilon\sim\mathcal N(0,I)`$，数据 $`x\sim\mathcal N(m,s^2I)`$，二者独立。
+
+先求 $`x_t`$ 的分布。它是独立高斯的线性组合，所以 $`x_t\sim\mathcal N(tm,\,q_tI)`$，其中方差 $`q_t=(1-t)^2+t^2s^2`$。
+
+再求 $`v_t(y)=\mathbb E[x-\epsilon\mid x_t=y]`$。$`(x-\epsilon,\,x_t)`$ 联合高斯，条件均值公式是 $`\mathbb E[A\mid B=y]=\mathbb E[A]+\tfrac{\mathrm{Cov}(A,B)}{\mathrm{Var}(B)}(y-\mathbb E[B])`$。这里 $`\mathbb E[A]=m`$；逐坐标的协方差是 $`\mathrm{Cov}(x-\epsilon,\,tx+(1-t)\epsilon)=ts^2-(1-t)`$，恰好等于 $`\tfrac12\dot q_t`$。代入得
 
 ```math
 v_t(y)=m+\frac{\dot q_t}{2q_t}\,(y-tm).
 ```
 
-这个线性 ODE 可以解出来。令 $`r_t=(x_t-tm)/\sqrt{q_t}`$。对它求导并代入 $`\dot x_t=v_t(x_t)`$：
+这个线性 ODE 可以解出来。猜测粒子在团里的相对位置不变，即 $`r_t=(x_t-tm)/\sqrt{q_t}`$（减去团的中心、除以团的宽度）是常数。对它求导并代入 $`\dot x_t=v_t(x_t)`$：
 
 ```math
 \dot r_t=\frac{\dot x_t-m}{\sqrt{q_t}}-\frac{\dot q_t}{2q_t}\cdot\frac{x_t-tm}{\sqrt{q_t}}=\frac{1}{\sqrt{q_t}}\Big[\frac{\dot q_t}{2q_t}(x_t-tm)-\frac{\dot q_t}{2q_t}(x_t-tm)\Big]=0 .
@@ -226,6 +268,8 @@ v_t(y)=m+\frac{\dot q_t}{2q_t}\,(y-tm).
 ```math
 x_t=tm+\sqrt{q_t}\,\epsilon,\qquad x_t\big|_{t=1}=m+s\,\epsilon .
 ```
+
+**代入数字。** $`m=1.5,\ s=0.5`$，从 $`\epsilon=1`$ 出发。终点是 $`1.5+0.5=2`$。中点 $`t=0.5`$ 时 $`q_t=0.25+0.0625=0.3125`$，$`x_t=0.75+0.559=1.309`$；从 1 到 2 的直线中点是 1.5，轨迹确实偏离了直线。
 
 三点观察，后面都会用到：
 
@@ -253,9 +297,19 @@ L_{\mathrm{CFM}}(\theta)=\mathbb E_{t,\,(\epsilon,x)}\big\Vert v_\theta(x_t,t)-(
 
 这个损失里每一项都能采样。
 
+**对照：噪声方向的写法。** SD3 论文和不少笔记让时间从数据走向噪声，$`x_u=(1-u)x_0+u\epsilon`$，把速度定义为 $`\mathbb E[\epsilon-x_0\mid x_u]`$。这个速度在有的笔记里记作 $`u`$；本书的 $`u`$ 是时间，所以这里写成 $`w`$，网络写成 $`w_\theta`$。令 $`u=1-t`$，$`x_0`$ 就是本章的 $`x`$，两行换算完毕：
+
+```math
+\begin{aligned}
+x_u&=(1-u)\,x_0+u\,\epsilon=t\,x+(1-t)\,\epsilon=x_t,\qquad w_u(y)=\mathbb E[\epsilon-x_0\mid x_u=y]=-v_t(y),\\ \Vert w_\theta-(\epsilon-x_0)\Vert^2&=\Vert(-w_\theta)-(x-\epsilon)\Vert^2=\Vert v_\theta-(x-\epsilon)\Vert^2,\qquad v_\theta(y,t):=-w_\theta(y,1-t).
+\end{aligned}
+```
+
+状态相同，损失相同，网络输出差一个负号。采样时 $`u`$ 从 1 降到 0，一步是 $`x_{u-h}=x_u-h\,w`$，与本章的 $`x_{t+h}=x_t+h\,v`$ 是同一步。例如 $`x_0=2,\ \epsilon=-1`$：噪声方向的标签是 $`-3`$，本章的标签是 $`+3`$，走 $`h=0.1`$ 都让状态增加 0.3。
+
 ### 4.2 推导：两个损失只差一个常数
 
-固定 $`t`$，把两个损失的平方各自展开。条件速度沿用 §3.1 的记号 $`\dot x_t=x-\epsilon`$，并省略 $`v_\theta(x_t,t)`$、$`v_t(x_t)`$ 的自变量，分别写作 $`v_\theta`$、$`v_t`$：
+我们想用算得出的 $`L_{\mathrm{CFM}}`$ 代替算不出的 $`L_{\mathrm{FM}}`$，所以要证明二者对 $`\theta`$ 的梯度相同。办法是展开平方，逐项比较。固定 $`t`$。条件速度沿用 §3.1 的记号 $`\dot x_t=x-\epsilon`$，并省略 $`v_\theta(x_t,t)`$、$`v_t(x_t)`$ 的自变量，分别写作 $`v_\theta`$、$`v_t`$：
 
 ```math
 \begin{aligned}
@@ -284,17 +338,35 @@ L_{\mathrm{CFM}}(\theta)=L_{\mathrm{FM}}(\theta)+\underbrace{\mathbb E_t\Big[\ma
 \qquad\nabla_\theta L_{\mathrm{CFM}}=\nabla_\theta L_{\mathrm{FM}} .
 ```
 
-**直觉：** 平方损失的最优预测是条件均值。网络在同一个 $`(x_t,t)`$ 上反复收到互相矛盾的标签 $`x-\epsilon`$，最小化平方误差的结果就是它们的平均 $`v_t(x_t)`$。噪声标签不改变最优解，只增加梯度的方差。DDPM 的噪声回归（05 章）和去噪 score matching（04 章）是同一个论证。
+**在一个位置上核对。** 沿用 §3.4 的手算：标签以 0.827 的概率是 $`2.09`$，以 0.173 的概率是 $`-3.36`$，均值 1.145，方差 4.26。网络在这里输出 $`a`$ 时，
+
+```math
+\underbrace{0.827\,(a-2.09)^2+0.173\,(a+3.36)^2}_{\text{CFM}}=\underbrace{(a-1.145)^2}_{\text{FM}}+\underbrace{4.26}_{\text{常数}} .
+```
+
+取 $`a=0`$，左边是 $`3.61+1.95=5.57`$，右边是 $`1.31+4.26=5.57`$。$`a`$ 怎么变，常数都不变，最低点都在 $`a=1.145`$。
+
+**直觉：** 平方损失的最优预测是条件均值。互相矛盾的标签 $`x-\epsilon`$ 不改变最优解，只增加梯度的方差。DDPM 的噪声回归（05 章）和去噪 score matching（04 章）是同一个论证。
 
 ### 4.3 损失降不到零
 
-常数 $`C`$ 有明确的含义。对交叉项再用一次 §4.2 的技巧（把 $`v_\theta`$ 换成 $`v_t`$），得 $`\mathbb E[v_t\cdot\dot x_t]=\mathbb E\Vert v_t\Vert^2`$。于是 $`\mathbb E\Vert\dot x_t-v_t\Vert^2=\mathbb E\Vert\dot x_t\Vert^2-2\,\mathbb E[v_t\cdot\dot x_t]+\mathbb E\Vert v_t\Vert^2=\mathbb E\Vert\dot x_t\Vert^2-\mathbb E\Vert v_t\Vert^2`$，所以
+常数 $`C`$ 是“标签自相矛盾的程度”。把 §4.2 的交叉项技巧里的 $`v_\theta`$ 换成 $`v_t`$，得 $`\mathbb E[v_t\cdot\dot x_t]=\mathbb E\Vert v_t\Vert^2`$，代入平方展开：
 
 ```math
-C=\mathbb E_t\,\mathbb E\Vert\dot x_t\Vert^2-\mathbb E_t\,\mathbb E\Vert v_t\Vert^2=\mathbb E_t\,\mathbb E\big\Vert (x-\epsilon)-v_t(x_t)\big\Vert^2 ,
+\mathbb E\Vert\dot x_t-v_t\Vert^2=\mathbb E\Vert\dot x_t\Vert^2-2\,\mathbb E[v_t\cdot\dot x_t]+\mathbb E\Vert v_t\Vert^2=\mathbb E\Vert\dot x_t\Vert^2-\mathbb E\Vert v_t\Vert^2 .
 ```
 
-即条件速度围绕其后验平均的方差。$`L_{\mathrm{FM}}\ge0`$，所以 **$`L_{\mathrm{CFM}}\ge C`$：即使网络完美，CFM 损失也停在 $`C`$**。§3.4 的例子里，那一个位置上的条件方差是 4.3。下面的八高斯训练中，损失（坐标平均）从约 3 降到约 1.8 就不再下降，样本却越来越好。**损失的绝对值不衡量生成质量**，不同耦合、不同路径之间的损失也不可比。
+右边对 $`t`$ 平均后正是 $`C`$，所以
+
+```math
+C=\mathbb E_t\,\mathbb E\big\Vert (x-\epsilon)-v_t(x_t)\big\Vert^2 ,
+```
+
+即条件速度围绕其后验平均的方差。$`L_{\mathrm{FM}}\ge0`$，所以 **$`L_{\mathrm{CFM}}\ge C`$：即使网络完美，CFM 损失也停在 $`C`$**。
+
+**能算出来的例子。** 一维，噪声和数据都是 $`\mathcal N(0,1)`$。永远输出 0 的网络，损失是 $`\mathbb E(x-\epsilon)^2=2`$。完美的网络，损失是 $`C=\int_0^1\tfrac{\mathrm dt}{(1-t)^2+t^2}=\tfrac\pi2\approx1.57`$（被积函数的推导见练习 4）。从什么都没学到完全学会，损失只降了 0.43。
+
+下面的八高斯训练中，损失（坐标平均）从约 3 降到约 1.8 就不再下降，样本却越来越好。**损失的绝对值不衡量生成质量**，不同耦合、不同路径之间的损失也不可比。
 
 $`C`$ 的大小衡量条件路径交叉得多厉害：路径完全不交叉时，每个位置只有一条路径经过，$`C=0`$。§7 换耦合的目的之一就是减小它。
 
@@ -327,13 +399,11 @@ with torch.no_grad():
 
 ### 4.5 设计取舍
 
-**为什么不解 ODE 也能训练。** 监督信号来自我们自己规定的条件路径，$`x_t`$ 和速度都有闭式。02 章的连续归一化流要对模型自己的轨迹求似然，所以必须在训练中解 ODE。
-
 **为什么用平方损失。** §4.2 的论证依赖“平方损失的最优解是条件均值”，而生成边缘路径的正是条件均值。换成 L1，最优解变成条件中位数，它不满足连续性方程（练习 3）。对不同的 $`t`$ 乘不同的权重、或者非均匀地采样 $`t`$，不改变逐点的最优解，只改变有限容量的网络把精力花在哪里；这是 [08 章](08-parameterization-weighting.md)的主题。
 
-**为什么选直线。** 任何两端正确的可导路径都行（§3.3 的推导不挑路径）。直线的条件速度是常数、目标有界，并且两端严格到达 $`\mathcal N(0,I)`$ 和数据。DDPM 的线性日程在终点还残留一点数据（$`\sqrt{\bar\alpha_T}\approx0.006`$），这个问题在 08 章讨论。
+**为什么选直线。** 任何两端正确的可导路径都行（§3.3 的推导不挑路径）。直线的条件速度不随时间变化，并且两端严格到达 $`\mathcal N(0,I)`$ 和数据。DDPM 的线性日程在终点还残留一点数据（$`\sqrt{\bar\alpha_T}\approx0.006`$），这个问题在 08 章讨论。
 
-**端点。** $`t\to1`$ 时条件高斯团缩成点质量，写成位置函数的条件速度 $`v_t(y\mid x)=(x-y)/(1-t)`$ 发散；回归目标 $`x-\epsilon`$ 始终有界，训练不受影响。Flow Matching 论文为了让条件路径在 $`t=1`$ 仍有密度，把终点方差留为 $`\sigma_{\min}^2>0`$，路径是 $`x_t=(1-(1-\sigma_{\min})t)\epsilon+tx`$，目标是 $`x-(1-\sigma_{\min})\epsilon`$；本章取 $`\sigma_{\min}=0`$。
+**端点。** $`t\to1`$ 时条件高斯团缩成点质量，写成位置函数的条件速度 $`v_t(y\mid x)=(x-y)/(1-t)`$ 发散；而训练时 $`y=x_t`$，分子 $`x-x_t=(1-t)(x-\epsilon)`$ 同步变小，回归目标 $`x-\epsilon`$ 的大小与 $`t`$ 无关，训练不受影响。Flow Matching 论文为了让条件路径在 $`t=1`$ 仍有密度，把终点方差留为 $`\sigma_{\min}^2>0`$，路径是 $`x_t=(1-(1-\sigma_{\min})t)\epsilon+tx`$，目标是 $`x-(1-\sigma_{\min})\epsilon`$；本章取 $`\sigma_{\min}=0`$。
 
 **推导起点：** 展开 $`\Vert v_\theta-(x-\epsilon)\Vert^2`$，交叉项 $`\mathbb E[v_\theta(x_t,t)\cdot(x-\epsilon)]`$ 先以 $`x_t`$ 为条件取期望。
 
@@ -351,7 +421,7 @@ x_t=\alpha_t\,x+\sigma_t\,\epsilon,\qquad \alpha_0=0,\ \sigma_0=1,\ \alpha_1=1,\
 
 $`\alpha_t`$ 是数据的系数，$`\sigma_t`$ 是噪声的系数。直线路径是 $`\alpha_t=t,\ \sigma_t=1-t`$。扩散模型的路径也是这种形式，只是时间反着走：05 章的 $`\sqrt{\bar\alpha}`$、$`\sqrt{1-\bar\alpha}`$ 就是这里的 $`\alpha`$、$`\sigma`$（方差保持，$`\alpha^2+\sigma^2=1`$），06 章的扩散时间 $`u`$ 与本章的关系是 $`u=1-t`$。
 
-条件速度是 $`\dot\alpha_tx+\dot\sigma_t\epsilon`$。§3.3 的结论对任何可导路径成立，所以边缘速度是它的后验平均。记两个后验均值
+对 $`t`$ 求导，条件速度是 $`\dot\alpha_tx+\dot\sigma_t\epsilon`$。§3.3 的结论对任何可导路径成立，所以边缘速度是它的后验平均。记两个后验均值
 
 ```math
 \hat x(y,t)=\mathbb E[x\mid x_t=y],\qquad\hat\epsilon(y,t)=\mathbb E[\epsilon\mid x_t=y],
@@ -369,11 +439,11 @@ v_t(y)=\dot\alpha_t\,\hat x+\dot\sigma_t\,\hat\epsilon .
 y=\alpha_t\,\hat x+\sigma_t\,\hat\epsilon .
 ```
 
-两个线性方程、两个未知量 $`\hat x,\hat\epsilon`$。所以 **在给定的 $`(y,t)`$ 上，$`v`$、$`\hat x`$、$`\hat\epsilon`$ 三者知道任意一个就知道另外两个**。它们是同一个后验的不同读数。
+两个线性方程、两个未知量 $`\hat x,\hat\epsilon`$。所以 **在给定的 $`(y,t)`$ 上，$`v`$、$`\hat x`$、$`\hat\epsilon`$ 三者知道任意一个就知道另外两个**。直觉上，位置 $`y`$ 已知，只要再知道其中的“数据成分”，剩下的就是“噪声成分”，速度也随之确定。
 
 ### 5.2 接上 score
 
-04 章的结论是 $`\nabla\log p_t(y)=-\hat\epsilon(y,t)/\sigma_t`$。这里两行重推：$`p_t(y)=\int p_{\mathrm{data}}(x)\,\mathcal N(y;\alpha_tx,\sigma_t^2I)\,\mathrm dx`$，对 $`y`$ 求梯度，高斯密度的梯度是 $`-\tfrac{y-\alpha_tx}{\sigma_t^2}`$ 乘以它自己，再除以 $`p_t(y)`$，积分就变成后验期望：
+04 章的结论是 $`\nabla\log p_t(y)=-\hat\epsilon(y,t)/\sigma_t`$：score 指向“去掉噪声”的方向。这里重推一遍：$`p_t(y)=\int p_{\mathrm{data}}(x)\,\mathcal N(y;\alpha_tx,\sigma_t^2I)\,\mathrm dx`$，对 $`y`$ 求梯度，高斯密度的梯度是 $`-\tfrac{y-\alpha_tx}{\sigma_t^2}`$ 乘以它自己，再除以 $`p_t(y)`$，积分就变成后验期望：
 
 ```math
 \nabla\log p_t(y)=-\mathbb E\!\left[\frac{y-\alpha_tx}{\sigma_t^2}\ \Big|\ x_t=y\right]=-\frac{\hat\epsilon(y,t)}{\sigma_t},
@@ -381,7 +451,7 @@ y=\alpha_t\,\hat x+\sigma_t\,\hat\epsilon .
 
 最后一步用了 $`y-\alpha_tx=\sigma_t\epsilon`$。记 $`s=\nabla\log p_t`$。
 
-现在把 $`v`$ 用 $`y`$ 和 $`s`$ 表示。由 $`y=\alpha_t\hat x+\sigma_t\hat\epsilon`$ 解出 $`\hat x=(y-\sigma_t\hat\epsilon)/\alpha_t`$，代入 $`v=\dot\alpha_t\hat x+\dot\sigma_t\hat\epsilon`$，再代入 $`\hat\epsilon=-\sigma_ts`$：
+现在把 $`v`$ 用 $`y`$ 和 $`s`$ 表示，目的是与 06 章的概率流 ODE 逐项对照。由 $`y=\alpha_t\hat x+\sigma_t\hat\epsilon`$ 解出 $`\hat x=(y-\sigma_t\hat\epsilon)/\alpha_t`$，代入 $`v=\dot\alpha_t\hat x+\dot\sigma_t\hat\epsilon`$，再代入 $`\hat\epsilon=-\sigma_ts`$：
 
 ```math
 \begin{aligned}
@@ -389,9 +459,23 @@ v_t(y)&=\frac{\dot\alpha_t}{\alpha_t}\,y+\Big(\dot\sigma_t-\frac{\dot\alpha_t}{\
 \end{aligned}
 ```
 
-第一行把 $`\hat x=(y-\sigma_t\hat\epsilon)/\alpha_t`$ 代入后合并 $`\hat\epsilon`$ 的系数；第二行代入 $`\hat\epsilon=-\sigma_ts`$。$`\ell_t`$ 是对数信噪比（06 章的 $`\ell`$）；最后一行用了 $`\ell_t=2\log\alpha_t-2\log\sigma_t`$，所以 $`\tfrac12\dot\ell_t=\dot\alpha_t/\alpha_t-\dot\sigma_t/\sigma_t`$。
+$`\ell_t`$ 是对数信噪比；最后一行用了 $`\ell_t=2\log\alpha_t-2\log\sigma_t`$，所以 $`\tfrac12\dot\ell_t=\dot\alpha_t/\alpha_t-\dot\sigma_t/\sigma_t`$。
 
-**这就是概率流 ODE。** 06 章的概率流 ODE 在扩散时间 $`u`$ 下是 $`\tfrac{\mathrm dx}{\mathrm du}=f(u)\,x-\tfrac12g(u)^2s`$，其中 $`f=\tfrac{\mathrm d}{\mathrm du}\log\alpha`$，$`g^2=\tfrac{\mathrm d\sigma^2}{\mathrm du}-2f\sigma^2`$（06 章 §2.3）。把 $`g^2`$ 整理一下，用 $`\tfrac{\mathrm d\sigma^2}{\mathrm du}=2\sigma^2\tfrac{\mathrm d}{\mathrm du}\log\sigma`$：$`g^2=2\sigma^2\big(\tfrac{\mathrm d}{\mathrm du}\log\sigma-\tfrac{\mathrm d}{\mathrm du}\log\alpha\big)=-\sigma^2\tfrac{\mathrm d\ell}{\mathrm du}`$。换回 $`t=1-u`$，每个对 $`u`$ 的导数变号，速度也变号：
+**这就是概率流 ODE。** 06 章在扩散时间 $`u`$（数据到噪声）下写出它：
+
+```math
+\frac{\mathrm dx}{\mathrm du}=f(u)\,x-\frac12g(u)^2s,\qquad f=\frac{\mathrm d}{\mathrm du}\log\alpha,\qquad g^2=\frac{\mathrm d\sigma^2}{\mathrm du}-2f\sigma^2 .
+```
+
+$`f`$ 是信号的缩放率，$`g`$ 是加噪强度，后两式来自 06 章 §2.3。分两步换到本章的写法。
+
+第一步，整理 $`g^2`$。用 $`\tfrac{\mathrm d\sigma^2}{\mathrm du}=2\sigma^2\tfrac{\mathrm d}{\mathrm du}\log\sigma`$，
+
+```math
+g^2=2\sigma^2\Big(\frac{\mathrm d}{\mathrm du}\log\sigma-\frac{\mathrm d}{\mathrm du}\log\alpha\Big)=-\sigma^2\frac{\mathrm d\ell}{\mathrm du}.
+```
+
+第二步，换回 $`t=1-u`$，每个对 $`u`$ 的导数变号：$`-f=\dot\alpha_t/\alpha_t`$，$`g^2=\sigma_t^2\,\dot\ell_t`$，速度也变号。于是
 
 ```math
 \frac{\mathrm dx}{\mathrm dt}=-\frac{\mathrm dx}{\mathrm du}=-f\,x+\frac12g^2s=\frac{\dot\alpha_t}{\alpha_t}\,x+\frac{\sigma_t^2}{2}\,\dot\ell_t\,s .
@@ -414,6 +498,8 @@ v_t(y)&=\frac{\dot\alpha_t}{\alpha_t}\,y+\Big(\dot\sigma_t-\frac{\dot\alpha_t}{\
 
 第一行的读法：从当前位置沿当前速度匀速走完剩余时间 $`1-t`$，到达的就是对数据的最优猜测。
 
+**代入数字。** 仍用 §3.4 的位置 $`y=0.35,\ t=0.45,\ v=1.145`$。第一行给出 $`\hat x=0.35+0.55\times1.145=0.98`$，与直接用后验权重算的 $`0.827\times1.5-0.173\times1.5=0.98`$ 一致。第二行给出 $`\hat\epsilon=0.35-0.45\times1.145=-0.165`$，于是 $`s=0.165/0.55=0.30`$。验算路径方程：$`0.45\times0.98+0.55\times(-0.165)=0.35=y`$。
+
 ```python
 def from_velocity(x_t, v, t):          # 直线路径 x_t = t x + (1 - t) ε
     x_hat = x_t + (1 - t) * v          # E[x | x_t]
@@ -428,7 +514,7 @@ def from_velocity(x_t, v, t):          # 直线路径 x_t = t x + (1 - t) ε
 
 ### 5.4 不同的高斯路径只差时间重标与缩放
 
-直线路径和 VP 路径看上去是两条不同的路径。把同一对 $`(\epsilon,x)`$ 分别代入两条路径 A、B：
+直线路径和 VP 路径看上去是两条不同的路径。这一小节说明它们是同一条路径的两种刻度。把同一对 $`(\epsilon,x)`$ 分别代入两条路径 A、B：
 
 ```math
 x^A_t=\alpha^A_tx+\sigma^A_t\epsilon,\qquad x^B_\tau=\alpha^B_\tau x+\sigma^B_\tau\epsilon .
@@ -440,7 +526,17 @@ x^A_t=\alpha^A_tx+\sigma^A_t\epsilon,\qquad x^B_\tau=\alpha^B_\tau x+\sigma^B_\t
 x^B_\tau=c\,x^A_t,\qquad c=\frac{\sigma^B_\tau}{\sigma^A_t}=\frac{\alpha^B_\tau}{\alpha^A_t}.
 ```
 
-逐样本成立。**两条路径在匹配的时刻只差一个整体缩放**，所以给定状态后 $`x`$ 和 $`\epsilon`$ 的后验完全相同，$`\hat x`$、$`\hat\epsilon`$ 也相同；两条路径的边缘 ODE 轨迹同样只差这个时间重标与缩放。由此，在高斯噪声、独立耦合下，所有高斯路径定义了**同一个从噪声到数据的映射**。
+逐样本成立。例如 $`x=2,\ \epsilon=-1`$：直线路径在 $`t=0.5`$ 处是 $`0.5\times2-0.5=0.5`$；VP 路径上信噪比相同的点系数都是 0.707，状态是 $`0.707\times2-0.707=0.707`$，正好是 $`c=1.414`$ 倍。
+
+**两条路径在匹配的时刻只差一个整体缩放**，所以给定状态后 $`x`$ 和 $`\epsilon`$ 的后验完全相同，$`\hat x`$、$`\hat\epsilon`$ 也相同。
+
+边缘 ODE 的轨迹也只差这个缩放。设 $`x_t`$ 是 A 的一条轨迹，把 $`\tau`$、$`c`$ 都看成 $`t`$ 的函数，对 $`c\,x_t`$ 求导，代入 $`x_t=\alpha^A\hat x+\sigma^A\hat\epsilon`$ 与 $`\dot x_t=\dot\alpha^A\hat x+\dot\sigma^A\hat\epsilon`$，合并成乘积的导数：
+
+```math
+\frac{\mathrm d(c\,x_t)}{\mathrm dt}=\dot c\,x_t+c\,\dot x_t=\frac{\mathrm d(c\,\alpha^A)}{\mathrm dt}\,\hat x+\frac{\mathrm d(c\,\sigma^A)}{\mathrm dt}\,\hat\epsilon=\frac{\mathrm d\alpha^B_\tau}{\mathrm dt}\,\hat x+\frac{\mathrm d\sigma^B_\tau}{\mathrm dt}\,\hat\epsilon .
+```
+
+右边就是 B 的边缘速度（按 $`t`$ 计时），所以 $`c\,x_t`$ 是 B 的轨迹。两端 $`c=1`$（噪声端 $`\sigma^A=\sigma^B=1`$，数据端 $`\alpha^A=\alpha^B=1`$），起点和终点都重合。由此，在高斯噪声、独立耦合下，所有高斯路径定义了**同一个从噪声到数据的映射**。
 
 从 VP 路径（$`\alpha^2+\sigma^2=1`$）换到直线路径（系数和为 1）：$`c=1/(\alpha+\sigma)`$，对应的直线时间是 $`t=\alpha/(\alpha+\sigma)`$。
 
@@ -466,9 +562,9 @@ def velocity_from_vp_eps(eps_vp, x_t, t):
 | 时间怎样采样 | 等价于另一种加权 | [08](08-parameterization-weighting.md) |
 | ODE 在哪个坐标下离散化 | 同一条轨迹在不同坐标下曲率不同，同样的步数误差不同 | [09](09-samplers.md) |
 
-关于第三点，直线路径上的一步 Euler 是 $`x_{t+h}=x_t+hv=(t+h)\hat x+(1-t-h)\hat\epsilon`$（代入 $`x_t=t\hat x+(1-t)\hat\epsilon`$ 与 $`v=\hat x-\hat\epsilon`$）。读法：保持当前对 $`\hat x`$ 和 $`\hat\epsilon`$ 的估计不变，把系数换成下一时刻的。这正是确定性 DDIM 的更新形式，09 章从这里继续。
+关于第三点，代入 $`x_t=t\hat x+(1-t)\hat\epsilon`$ 与 $`v=\hat x-\hat\epsilon`$，直线路径上的一步 Euler 是 $`x_{t+h}=x_t+hv=(t+h)\hat x+(1-t-h)\hat\epsilon`$：保持当前对 $`\hat x`$ 和 $`\hat\epsilon`$ 的估计不变，把系数换成下一时刻的。这正是确定性 DDIM 的更新形式，09 章从这里继续。
 
-Flow matching 真正多出来的自由度是高斯路径之外的东西：非高斯的源分布、非独立的耦合。§6–§8 讨论它们。扩散与流在连续时间下的系数核对（含概率流 ODE 的 $`1/2`$ 因子与 DDIM 坐标）见[阅读卡](../readings/diffusion-flow-bridge.md)。
+Flow matching 真正多出来的自由度是非高斯的源分布和非独立的耦合，§6–§8 讨论它们。连续时间下的系数核对见[阅读卡](../readings/diffusion-flow-bridge.md)。
 
 **推导起点：** $`v=\dot\alpha_t\hat x+\dot\sigma_t\hat\epsilon`$ 与 $`y=\alpha_t\hat x+\sigma_t\hat\epsilon`$ 两个线性方程，加上 $`s=-\hat\epsilon/\sigma_t`$。
 
@@ -478,25 +574,25 @@ Flow matching 真正多出来的自由度是高斯路径之外的东西：非高
 
 ### 6.1 Rectification：换耦合，不换边缘
 
-§3.5 已经看到，沿边缘 ODE 走一遍，会把独立耦合改写成一个确定性耦合。给这个操作起个名字。
+§3.5 已经看到，沿边缘 ODE 走一遍，会把独立耦合改写成一个确定性耦合：每个噪声点有唯一的终点。这一小节给这个操作起个名字，并证明它不会让配对变差。下面 $`x_t`$ 是训练用直线上的点，$`z_t`$ 是 ODE 轨迹上的点。
 
 输入一个耦合 $`\pi`$：$`(\epsilon,x)\sim\pi`$，边缘分别是 $`\mathcal N(0,I)`$ 和 $`p_{\mathrm{data}}`$。
 
 1. 用 $`\pi`$ 的直线路径训练速度场，$`v_t(y)=\mathbb E_\pi[x-\epsilon\mid x_t=y]`$。
 2. 从 $`z_0=\epsilon`$ 出发解 ODE $`\dot z_t=v_t(z_t)`$，得到 $`z_1`$。
-3. 输出新耦合 $`\pi'=\mathrm{Law}(z_0,z_1)`$。
+3. 输出新耦合 $`\pi'=\mathrm{Law}(z_0,z_1)`$，即起点与终点的联合分布。
 
 这一步称为 **rectification**，得到的 ODE 是 **rectified flow**。它有三条性质。
 
 **性质一：边缘不变。** $`z_t`$ 与 $`x_t`$ 在每个时刻同分布；特别地 $`z_1\sim p_{\mathrm{data}}`$，$`\pi'`$ 仍是噪声与数据之间的耦合。这就是 §3.3（那里的推导对任意耦合成立）。
 
-**性质二：传输成本不增。** 对任意凸函数 $`c`$（例如 $`c(a)=\Vert a\Vert^2`$）：
+**性质二：传输成本不增。** 成本函数 $`c`$ 给一段位移打分（与 §5.4 的比例 $`c`$ 无关）。对任意凸的 $`c`$，例如 $`c(a)=\Vert a\Vert^2`$：
 
 ```math
 \mathbb E\big[c(z_1-z_0)\big]\le\mathbb E\big[c(x-\epsilon)\big].
 ```
 
-推导分三步。第一步，位移是速度的时间平均，$`z_1-z_0=\int_0^1v_t(z_t)\,\mathrm dt`$；对凸函数，“平均的函数值不超过函数值的平均”（Jensen 不等式，对时间 $`t\in[0,1]`$ 上的均匀分布）：
+思路是拿沿途速度当桥梁，一边比位移，一边比原来的直线。分三步。第一步，位移是速度的时间平均，$`z_1-z_0=\int_0^1v_t(z_t)\,\mathrm dt`$；对凸函数，“平均的函数值不超过函数值的平均”（Jensen 不等式，对时间 $`t\in[0,1]`$ 上的均匀分布）：
 
 ```math
 c(z_1-z_0)=c\Big(\int_0^1v_t(z_t)\,\mathrm dt\Big)\le\int_0^1c\big(v_t(z_t)\big)\,\mathrm dt .
@@ -506,7 +602,9 @@ c(z_1-z_0)=c\Big(\int_0^1v_t(z_t)\,\mathrm dt\Big)\le\int_0^1c\big(v_t(z_t)\big)
 
 第三步，$`v_t(x_t)=\mathbb E[x-\epsilon\mid x_t]`$，再用一次 Jensen（这次是条件期望）：$`c\big(\mathbb E[x-\epsilon\mid x_t]\big)\le\mathbb E\big[c(x-\epsilon)\mid x_t\big]`$。取期望并对 $`t`$ 积分，右边就是 $`\mathbb E[c(x-\epsilon)]`$（它不依赖 $`t`$）。三步连起来即得结论。
 
-**直觉：** 两处 Jensen 对应两种“浪费”。第三步的不等号在条件路径交叉处是严格的：互相交叉的路径在交叉点被平均掉，平均后的速度比原来各自的速度短。第一步的不等号在轨迹弯曲时是严格的：弯路的位移比路程短。
+**直觉：** 两处 Jensen 对应两种“浪费”。第三步的不等号在条件路径交叉处是严格的：互相交叉的路径在交叉点被平均掉，平均后的速度比原来各自的速度短。第一步的不等号在轨迹弯曲时是严格的：弯路的位移比路程短（严格指 $`c`$ 严格凸的情形）。
+
+**代入数字。** 一维，两端都是 $`\mathcal N(0,1)`$。独立耦合的成本是 $`\mathbb E(x-\epsilon)^2=1+1=2`$。§3.6 取 $`m=0,\ s=1`$，终点是 $`z_1=\epsilon=z_0`$，新成本是 0：来回的运输全部抵消了。
 
 **性质三：不交叉的耦合是不动点。** 如果 $`\pi`$ 的直线互不交叉（每个 $`(y,t)`$ 至多有一条直线经过），后验平均里只有一项，$`v_t(x_t)=x-\epsilon`$。ODE 沿着原来的直线匀速走，$`z_1=x`$，耦合不变。这样的耦合称为**直的**（straight）。对直的耦合，一步 Euler 就是精确解：$`z_0+v_0(z_0)=\epsilon+(x-\epsilon)=x`$。
 
@@ -538,6 +636,14 @@ with torch.no_grad():
 
 $`\mathrm{Str}=0`$ 当且仅当每条轨迹都是匀速直线：被积函数非负，积分为零要求速度 $`\dot z_t=v_t(z_t)`$ 在每个时刻都等于弦 $`z_1-z_0`$。
 
+**一条恒等式把三个量连起来。** 取平方成本。§4.3 说条件速度的平方均值等于 $`C`$ 加上边缘速度的平方均值；对时间平均再做一次同样的方差分解，边缘速度的平方均值等于 $`\mathrm{Str}`$ 加上弦长的平方均值。合起来：
+
+```math
+\underbrace{\mathbb E\Vert x-\epsilon\Vert^2}_{\text{原来的成本}}=\underbrace{C}_{\text{交叉}}+\underbrace{\mathrm{Str}}_{\text{弯曲}}+\underbrace{\mathbb E\Vert z_1-z_0\Vert^2}_{\text{新的成本}} .
+```
+
+$`C`$ 和 $`\mathrm{Str}`$ 就是性质二里两种“浪费”的数值。上面 $`\mathcal N(0,1)`$ 到 $`\mathcal N(0,1)`$ 的例子是 $`2=1.57+0.43+0`$。
+
 ![左：独立耦合训练出的第 1 轮模型，ODE 轨迹先聚拢再拐向各个模式，明显弯曲。中：reflow 一次后的模型，轨迹接近直线。右：只走一步 Euler 时，第 1 轮模型的样本全部落在原点附近，reflow 后的样本大多落在八个模式上](../assets/book07-reflow.png)
 
 八高斯上的实测（三个模型同一网络、同样 4000 次更新；命令 `scripts/figures/book07_reflow_ot.py`，单线程 CPU，固定种子，4096 个评估样本）：
@@ -552,21 +658,21 @@ $`\mathrm{Str}=0`$ 当且仅当每条轨迹都是匀速直线：被积函数非�
 
 读这张表：
 
-- 独立耦合的成本是 $`\mathbb E\Vert x-\epsilon\Vert^2=\mathbb E\Vert x\Vert^2+\mathbb E\Vert\epsilon\Vert^2\approx4+2=6`$。一次 rectification 把它降到 0.96（性质二），大部分成本下降发生在第一轮。
+- 独立耦合的成本是 $`\mathbb E\Vert x-\epsilon\Vert^2=\mathbb E\Vert x\Vert^2+\mathbb E\Vert\epsilon\Vert^2\approx4+2=6`$。一次 rectification 把它降到 0.96，大部分成本下降发生在第一轮。用恒等式核对：交叉项 $`C\approx3.5`$（解析速度场的蒙特卡洛估计），$`3.5+1.43+0.96\approx5.9`$，与 6 的小差距来自拟合与抽样误差。
 - 第 1 轮模型一步 Euler 的结果是 0%：样本全在原点附近（右图红点），正是 §3.6 算出的“落在数据均值上”。reflow 一次后，一步就有 71%。
 - **100 步时 reflow 反而更差**（84.7% 对 90.7%）。第 2 轮模型学的是第 1 轮模型的输出分布，第 1 轮的拟合误差和 ODE 离散误差被继承下来，再叠加自己的误差。
 
 ### 6.3 Reflow 做了什么、没做什么
 
-**它拉直轨迹。** 一维时结论很干净：ODE 轨迹在时空图上不交叉，所以 $`z_0\mapsto z_1`$ 是单调映射；单调配对的直线互不交叉，是直的耦合。所以一维上 rectification 一次就到达不动点（§3.5 右图的配对连成直线后不会交叉）。高维时 ODE 轨迹不交叉不保证它们的弦不交叉，需要迭代；论文证明 $`K`$ 轮中最好的一轮直度为 $`O(1/K)`$。实践中一次 reflow 已经拿到大部分收益。
+**它拉直轨迹。** 一维时一次 rectification 就到达不动点，理由分两步。ODE 轨迹在时空图上不交叉，所以两个粒子的上下顺序始终不变：$`z_0\lt z_0'`$ 推出 $`z_1\lt z_1'`$。把这样的配对连成直线，两条直线的间距 $`(1-t)(z_0'-z_0)+t(z_1'-z_1)`$ 始终为正，直线也不交叉，耦合就是直的。高维时 ODE 轨迹不交叉不保证它们的弦不交叉，需要迭代；论文证明 $`K`$ 轮中最好的一轮直度为 $`O(1/K)`$。实践中一次 reflow 已经拿到大部分收益。
 
-**它不保证最优传输。** 直的耦合只要求直线互不交叉，不要求总成本最小。例子：$`x=J\epsilon`$，$`J`$ 是 90° 旋转。直线互不交叉、匀速，是 rectification 的不动点，成本为 4；而两端都是 $`\mathcal N(0,I)`$，恒等配对的成本为 0。推导与数值核对见[阅读卡](../readings/reflow-coupling.md)。
+**它不保证最优传输。** 直的耦合只要求直线互不交叉，不要求总成本最小。例子：二维里 $`x=J\epsilon`$，$`J`$ 是 90° 旋转，例如 $`(1,0)`$ 配 $`(0,1)`$。直线互不交叉、匀速，是 rectification 的不动点。每对的成本是 $`2\Vert\epsilon\Vert^2`$，平均为 4；而两端都是 $`\mathcal N(0,I)`$，恒等配对的成本为 0。推导与数值核对见[阅读卡](../readings/reflow-coupling.md)。
 
 **它有成本。** 每轮要用完整的多步 ODE 生成大量配对（上面用了 5 万对、每对 100 次网络调用），并且误差逐轮累积。
 
-**它与蒸馏的分工。** reflow 换的是训练数据的耦合，网络仍然学瞬时速度，仍然是一个可以多步求解的 ODE。蒸馏让网络直接学“从起点跳到终点”，是另一类目标。Rectified Flow 论文的做法是先 reflow 把轨迹拉直，最后再蒸馏成一步；轨迹越直，这个跳跃越容易学。蒸馏在 [15 章](15-trajectory-distillation.md)。
+**它与蒸馏的分工。** reflow 换的是耦合，网络仍然学瞬时速度。蒸馏让网络直接学“从起点跳到终点”。Rectified Flow 论文先 reflow 把轨迹拉直，再蒸馏成一步；轨迹越直，这个跳跃越容易学。蒸馏在 [15 章](15-trajectory-distillation.md)。
 
-**术语（2024 年的用法）。** 大规模文生图模型里说的“rectified flow”通常只指“直线路径 + 速度预测、训练一次”，即本章 §4 的方法加上 08 章的时间采样设计，不做 reflow。SD3（2024，[2403.03206](https://arxiv.org/abs/2403.03206)）就是这样：标题里的 rectified flow 指直线路径上的 CFM 损失配 logit-normal 时间采样；少步版本靠蒸馏得到（15、16 章）。读论文时先确认它说的是哪一层意思。
+**术语（2024 年的用法）。** 大规模文生图模型里说的“rectified flow”通常只指“直线路径 + 速度预测、训练一次”，不做 reflow。SD3（2024，[2403.03206](https://arxiv.org/abs/2403.03206)）就是这样，少步版本靠蒸馏得到（15、16 章）。
 
 **推导起点：** $`z_1-z_0=\int_0^1v_t(z_t)\,\mathrm dt`$，对时间平均和条件期望各用一次 Jensen。
 
@@ -576,7 +682,7 @@ $`\mathrm{Str}=0`$ 当且仅当每条轨迹都是匀速直线：被积函数非�
 
 ### 7.1 最优传输耦合的直线不交叉
 
-在所有边缘正确的耦合里，使 $`\mathbb E_\pi\Vert x-\epsilon\Vert^2`$ 最小的那个叫**最优传输耦合**（optimal transport, OT），记作 $`\pi^*`$。它的直线互不交叉，证明分两步。
+在所有边缘正确的耦合里，使 $`\mathbb E_\pi\Vert x-\epsilon\Vert^2`$ 最小的那个叫**最优传输耦合**（optimal transport, OT），记作 $`\pi^*`$。我们想证明它的直线互不交叉，这样网络在每个位置只收到一种标签。证明分两步。
 
 第一步，最优耦合里任取两对 $`(\epsilon,x)`$ 与 $`(\epsilon',x')`$，交换配对不能更省，否则它就不是最优：
 
@@ -598,7 +704,7 @@ $`\mathrm{Str}=0`$ 当且仅当每条轨迹都是匀速直线：被积函数非�
 
 除非 $`x=x'`$（此时由相交条件 $`\epsilon=\epsilon'`$，两对是同一对），右边为负，与第一步矛盾。
 
-**直觉：** 两条线段交叉时，把终点对调总代价一定更小。最优的配对里不会留下可以对调的交叉。
+**直觉与数字：** 两条线交叉时，把终点对调总代价一定更小。一维取噪声 0 和 1，数据 3 和 2。配成 $`0\to3,\ 1\to2`$，两条线在 $`t=0.5`$ 相交于 1.5，总成本是 $`9+1=10`$；对调成 $`0\to2,\ 1\to3`$，不再相交，总成本是 $`4+4=8`$。
 
 所以用 $`\pi^*`$ 训练时：每个 $`(y,t)`$ 只有一条直线经过，$`v=x-\epsilon`$，损失下限 $`C=0`$，ODE 轨迹是匀速直线，一步 Euler 精确（§6.1 性质三）。
 
@@ -634,11 +740,11 @@ $`B`$ 为几十到几百时换成 Hungarian 算法，复杂度 $`O(B^3)`$，得�
 
 ![左：三种耦合训练的模型在 1 到 100 步 Euler 下落在模式 3σ 内的比例，独立耦合在 1、2 步时接近 0，minibatch OT 与 reflow 在少步时高得多，100 步时三者接近。右：energy distance，minibatch OT 在 2 步以上最低](../assets/book07-nfe.png)
 
-少步时，更直的轨迹优势明显；步数足够时，三者的差别来自拟合误差而不是轨迹形状。这是一个二维玩具上的单种子结果，说明机制，不代表图像模型上的排名。
+少步时，更直的轨迹优势明显；步数足够时，三者的差别来自拟合误差而不是轨迹形状。这是二维玩具上的单种子结果，用来说明机制。
 
 ### 7.3 取舍
 
-- **与 reflow 相比：** 不需要预先训练的模型，不需要生成配对，不继承上一轮的误差；但只是 $`\pi^*`$ 的近似，轨迹不如 reflow 直（$`\mathrm{Str}`$ 为 0.041 对 0.004）。
+- **与 reflow 相比：** 不需要先训练模型再生成配对，不继承上一轮的误差；但只是 $`\pi^*`$ 的近似，轨迹不如 reflow 直（$`\mathrm{Str}`$ 为 0.041 对 0.004）。
 - **Batch 大小。** $`B\to\infty`$ 时 $`\pi_B\to\pi^*`$。精确配对的代价是 $`O(B^3)`$，在几百的 batch 上相对网络前向可以忽略。高维数据里随机点两两之间的距离几乎相等，小 batch 的最优配对接近随机配对，收益随维度升高而缩小。
 - **条件生成。** 配对让 $`\epsilon`$ 依赖 $`x`$，而 $`x`$ 与条件 $`c`$（类别、文本）相关，于是训练时“给定 $`c`$ 的噪声分布”不再是 $`\mathcal N(0,I)`$；采样时却从 $`\mathcal N(0,I)`$ 出发。这个失配使 minibatch OT 不能直接套到条件生成上。Cheng & Schwing（2025，[2503.10636](https://arxiv.org/abs/2503.10636)）分析了这个失配，做法是在配对成本里加一项条件之间的距离，让配对只在条件相近的样本之间发生。
 
@@ -656,13 +762,15 @@ $`B`$ 为几十到几百时换成 Hungarian 算法，复杂度 $`O(B^3)`$，得�
 x_t=I(t,\epsilon,x)+\gamma_t\,z,\qquad z\sim\mathcal N(0,I)\ \text{与}\ (\epsilon,x)\ \text{独立},
 ```
 
-其中 $`I(0,\epsilon,x)=\epsilon`$，$`I(1,\epsilon,x)=x`$，$`\gamma_0=\gamma_1=0`$。$`I`$ 规定怎样在两端之间插值；$`\gamma_tz`$ 在中途加入额外的噪声，两端消失。本章前面的设定是它的特例：$`\epsilon`$ 取高斯，$`I=(1-t)\epsilon+tx`$，$`\gamma\equiv0`$。
+其中 $`I(0,\epsilon,x)=\epsilon`$，$`I(1,\epsilon,x)=x`$，$`\gamma_0=\gamma_1=0`$。$`I`$ 规定怎样在两端之间插值；$`\gamma_tz`$ 在中途加入额外的噪声，两端消失；这里的 $`z`$ 是新抽的噪声，与 §6 的轨迹 $`z_t`$ 无关。例如 $`\gamma_t=\sqrt{t(1-t)}`$，中点处在直线上再加标准差 0.5 的抖动。本章前面的设定是它的特例：$`\epsilon`$ 取高斯，$`I=(1-t)\epsilon+tx`$，$`\gamma\equiv0`$。
 
 它的速度场与本章完全一致：$`v_t(y)=\mathbb E[\dot x_t\mid x_t=y]`$（论文记作 $`b`$）满足连续性方程（§3.3 的推导原样适用），用平方回归学习（§4.2）。
 
 ### 8.2 推导：同一条路径，一族采样器
 
-**结论。** 设 $`v_t`$ 生成 $`p_t`$，$`s=\nabla\log p_t`$。对任意 $`\kappa_t\ge0`$，SDE
+训练只学到一个速度场。这一小节说明，采样时可以自由选择加多少噪声，结果的分布不变。
+
+**结论。** 设 $`v_t`$ 生成 $`p_t`$，$`s=\nabla\log p_t`$。对任意噪声强度 $`\kappa_t\ge0`$，SDE
 
 ```math
 \mathrm dx_t=\big[v_t(x_t)+\kappa_t\,s(x_t,t)\big]\,\mathrm dt+\sqrt{2\kappa_t}\,\mathrm dW_t,\qquad x_t\big|_{t=0}\sim p_0
@@ -681,6 +789,10 @@ x_t=I(t,\epsilon,x)+\gamma_t\,z,\qquad z\sim\mathcal N(0,I)\ \text{与}\ (\epsil
 第二行用了 $`p\nabla\log p=\nabla p`$；最后一个等号是 $`v`$ 满足的连续性方程。
 
 **直觉：** 噪声把粒子往外扩散，沿 score 方向的额外漂移把它们往高密度处拉回来，两者对密度的影响恰好抵消。这一对“噪声 + score 漂移”就是 04 章的 Langevin 动力学，它保持 $`p_t`$ 不变；叠加在运输 $`v`$ 上，边缘路径不变。
+
+**代入数字。** 取 $`p_t=\mathcal N(0,1)`$、$`v=0`$、$`\kappa=1`$，score 是 $`-x`$，走一小步 $`\mathrm dt=0.01`$。漂移把 $`x`$ 变成 $`0.99x`$，方差降到 0.980；噪声的方差是 $`2\kappa\,\mathrm dt=0.02`$，把它补回 1.000。每个粒子都动了，分布没变。
+
+$`\kappa_t`$ 的几种取法：
 
 - $`\kappa_t=0`$：flow matching 的 ODE。
 - 高斯路径、$`\kappa_t=\tfrac12g^2`$（$`g`$ 是 06 章的扩散系数）：扩散模型的反向时间 SDE。概率流 ODE 与反向 SDE 的漂移正好差 $`\tfrac12g^2s`$。
@@ -748,7 +860,7 @@ for k in range(steps):
 | $`v_t(x)`$（带参数 $`\theta`$） | 网络 $`v_\theta(x_t,t)`$ |
 | $`\sigma_{\min}`$ | 本章取 0 |
 
-论文用 $`u`$ 表示目标速度（条件的和边缘的），用 $`v`$ 表示网络；本书的 $`u`$ 是扩散时间，所以目标速度也写 $`v`$（$`v_t(y\mid x)`$ 与 $`v_t(y)`$），网络写作 $`v_\theta`$。论文的位置变量 $`x`$ 是本章的 $`y`$，论文的 $`x_1`$ 是本章的数据 $`x`$。
+最容易看错的两处：论文的 $`u`$ 是目标速度、$`v`$ 是网络；论文的 $`x`$ 是位置（本章的 $`y`$）。
 
 **阅读顺序。**
 
@@ -818,7 +930,7 @@ $`v_t(y)=(m-y)/(1-t)`$。
 
 $`-\mathbb E[\dot x_t\mid x_t]`$。
 
-采样时从高斯噪声出发，但这条路径在 $`t=0`$ 的边缘是数据分布，起点分布就不对；即使起点正确，速度也指向反方向。损失下降不说明路径、目标和采样方向互相一致，要分别核对两端和导数。
+采样时从高斯噪声出发，但这条路径在 $`t=0`$ 的边缘是数据分布，起点分布就不对；即使起点正确，速度也指向反方向。损失下降不说明路径、目标和采样方向互相一致，要分别核对两端和导数。正确的噪声方向写法是目标也改成 $`\epsilon-x`$，并从 $`t=1`$ 积到 $`t=0`$（§4.1 的对照）。
 
 </details>
 
@@ -842,11 +954,11 @@ $`\mathbb E[\nabla\varphi(x_t)\cdot(x-\epsilon)]=\mathbb E[\nabla\varphi(x_t)\cd
 
 提示：§4.3。
 
-答案：CFM 损失有下限 $`C`$，等于条件速度围绕后验平均的方差，与网络无关。高斯到高斯（$`m`$ 任意，$`s=1`$）时可以算出每个坐标的条件方差为
+答案：CFM 损失有下限 $`C`$，等于条件速度围绕后验平均的方差，与网络无关。高斯到高斯（$`m`$ 任意，$`s=1`$）时，每个坐标上 $`\mathrm{Var}(x-\epsilon)=2`$、$`\mathrm{Cov}(x-\epsilon,x_t)=t-(1-t)=2t-1`$，联合高斯的条件方差是 $`\mathrm{Var}(A)-\mathrm{Cov}(A,B)^2/\mathrm{Var}(B)`$，所以
 
-$`\mathrm{Var}(x-\epsilon\mid x_t)=2-\dfrac{(2t-1)^2}{q_t}=\dfrac1{q_t}`$，
+$`\mathrm{Var}(x-\epsilon\mid x_t)=2-\dfrac{(2t-1)^2}{q_t}=\dfrac{2q_t-(2t-1)^2}{q_t}=\dfrac1{q_t}`$，
 
-在 $`t=1/2`$ 时等于 2。判断是否收敛要看生成样本的指标，或者在能算出 $`v`$ 的玩具问题上直接比较 $`v_\theta`$ 与 $`v`$；也可以固定一批 $`(x_t,t)`$，看网络输出是否还在变化。
+最后一步用了 $`2q_t=4t^2-4t+2`$。它在 $`t=1/2`$ 时等于 2，对 $`t`$ 平均是 $`\pi/2\approx1.57`$。判断是否收敛要看生成样本的指标，或者在能算出 $`v`$ 的玩具问题上直接比较 $`v_\theta`$ 与 $`v`$；也可以固定一批 $`(x_t,t)`$，看网络输出是否还在变化。
 
 </details>
 
@@ -870,7 +982,7 @@ $`\mathrm{Var}(x-\epsilon\mid x_t)=2-\dfrac{(2t-1)^2}{q_t}=\dfrac1{q_t}`$，
 
 $`x-\epsilon=(x-x_t)/(1-t)`$，
 
-而 $`v_\theta=(x_\theta-x_t)/(1-t)`$，相减即得。同一个速度损失，写成噪声误差时权重是 $`1/t^2`$，在噪声端（$`t\to0`$）很大；写成数据误差时权重是 $`1/(1-t)^2`$，在数据端（$`t\to1`$）很大。速度预测在两端都不退化：噪声端它近似预测数据的均值减去噪声，数据端它近似预测数据减去噪声。08 章用信噪比把这类权重统一起来。
+而 $`v_\theta=(x_\theta-x_t)/(1-t)`$，相减即得。同一个速度损失，写成噪声误差时权重是 $`1/t^2`$，在噪声端（$`t\to0`$）很大；写成数据误差时权重是 $`1/(1-t)^2`$，在数据端（$`t\to1`$）很大。速度预测在两端都不退化。由 $`v=\hat x-\hat\epsilon`$：噪声端 $`x_t\approx\epsilon`$，噪声已知，网络要猜的是数据，$`v\approx\mathbb E[x]-x_t`$；数据端 $`x_t\approx x`$，数据已知，网络要猜的是噪声，$`v\approx x_t-\hat\epsilon`$。08 章用信噪比把这类权重统一起来。
 
 </details>
 
@@ -906,7 +1018,7 @@ $`\mathrm dx=-\kappa\,x\,\mathrm dt+\sqrt{2\kappa}\,\mathrm dW`$，
 
 ## 一段话总结
 
-Flow matching 直接规定样本从噪声到数据的条件路径（最简单是直线 $`x_t=(1-t)\epsilon+tx`$），让网络用平方损失回归条件速度 $`x-\epsilon`$。平方损失的最优解是条件均值，所以网络学到的是经过每个位置的所有条件速度的后验平均；由全期望公式，这个边缘速度场与边缘路径满足连续性方程，沿它解 ODE 就把噪声变成数据，训练中不需要解 ODE。在高斯路径上，速度、去噪结果、噪声预测和 score 是同一个后验的线性换算，flow matching 的 ODE 就是扩散的概率流 ODE，不同的高斯路径只差时间重标与缩放；二者的实际差别在参数化、加权和离散化坐标（08、09 章）。条件直线会交叉而边缘轨迹不能交叉，所以独立耦合下学到的轨迹是弯的。弯不弯由耦合决定：rectification 把耦合换成 ODE 生成的配对，保持边缘、不增加传输成本，reflow 把它迭代起来拉直轨迹；minibatch OT 在训练时直接用更好的配对。Stochastic interpolants 把路径、耦合和采样时的噪声强度看成三个独立的旋钮，同一条边缘路径既可以用 ODE 也可以用任意强度的 SDE 采样。
+Flow matching 直接规定从噪声到数据的条件路径（最简单是直线 $`x_t=(1-t)\epsilon+tx`$），让网络用平方损失回归条件速度 $`x-\epsilon`$。平方损失的最优解是条件均值，所以网络学到经过每个位置的条件速度的后验平均；这个边缘速度场与边缘路径满足连续性方程，沿它解 ODE 就把噪声变成数据，训练中不需要解 ODE。在高斯路径上，速度、去噪结果、噪声预测和 score 是同一个后验的线性换算，flow matching 的 ODE 就是扩散的概率流 ODE；二者的实际差别在参数化、加权和离散化坐标（08、09 章）。条件直线会交叉而边缘轨迹不能交叉，所以独立耦合下的轨迹是弯的。Reflow 把耦合换成 ODE 生成的配对，minibatch OT 在训练时直接用更好的配对，二者都保持边缘、拉直轨迹。Stochastic interpolants 把路径、耦合和采样噪声强度看成三个独立的旋钮。
 
 ## 来源
 
