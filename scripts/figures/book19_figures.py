@@ -4,7 +4,8 @@
 
 Writes book19-orders.png, book19-schedule.png, book19-two-token.png, book19-parallel-error.png,
 book19-var-residual.png, book19-mar-head.png and book19-absorbing.png, and prints the numbers
-quoted in the chapter. CPU only, fixed seeds, about one minute in total. Use --only NAME to run one.
+quoted in the chapter. CPU only, fixed seeds, one to two minutes in total. Use --only NAME to run one.
+The step count is N in the chapter and in the figure labels, S in the code below.
 """
 import argparse
 import itertools
@@ -117,7 +118,7 @@ def fig_schedule(out):
     colors = dict(cosine=DATA, linear=NOISE, square=GREEN, sqrt=GREY)
     for name, g in SCHEDULES.items():
         axes[0].plot(r, g(r), color=colors[name], label=name)
-    axes[0].set_xlabel("decoding progress r = s/S"); axes[0].set_ylabel("mask ratio γ(r)")
+    axes[0].set_xlabel("decoding progress ρ = s/N"); axes[0].set_ylabel("mask ratio γ(ρ)")
     axes[0].set_title("mask schedules")
     width = 0.2
     for k, (name, g) in enumerate(SCHEDULES.items()):
@@ -126,7 +127,7 @@ def fig_schedule(out):
         axes[1].bar(np.arange(1, S + 1) + (k - 1.5) * width, fixed, width, color=colors[name])
         print(f"schedule {name:7s} masked after each step {n}  fixed per step {fixed.tolist()}")
     axes[1].set_xlabel("decoding step s"); axes[1].set_ylabel("tokens fixed in step s")
-    axes[1].set_title(f"L = {L} tokens, S = {S} steps")
+    axes[1].set_title(f"L = {L} tokens, N = {S} steps")
     fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncol=4)
     fig.savefig(out / "book19-schedule.png", dpi=DPI); plt.close(fig)
 
@@ -275,7 +276,7 @@ def fig_parallel_error(out):
         axes[0].plot(steps[:-1], vals[:-1], "o-", color=colors[name], label=name, ms=4)
     axes[0].set_xscale("log", base=2); axes[0].set_yscale("log")
     axes[0].set_xticks(steps[:-1], [str(s) for s in steps[:-1]])
-    axes[0].set_xlabel("decoding steps S"); axes[0].set_ylabel("KL(p || q)  [nat]")
+    axes[0].set_xlabel("decoding steps N"); axes[0].set_ylabel("KL(p || q)  [nat]")
     axes[0].set_title("(a) 4×4 binary tokens, random selection")
     axes[0].legend(fontsize=8)
     axes[1].plot(range(len(tc_by_context)), tc_by_context, "o-", color=ACCENT, ms=4)
@@ -287,14 +288,14 @@ def fig_parallel_error(out):
     for sel, c, mk in style:
         axes[2].plot(S_list, [r[2] for r in rows if r[1] == sel], mk + "-", color=c, label=sel)
     axes[2].set_yscale("log"); axes[2].set_xticks(S_list)
-    axes[2].set_xlabel("decoding steps S"); axes[2].set_ylabel("KL(p || q)  [nat]")
+    axes[2].set_xlabel("decoding steps N"); axes[2].set_ylabel("KL(p || q)  [nat]")
     axes[2].set_title("(c) 3×3 binary tokens: error by selection rule"); axes[2].legend(fontsize=8)
     axes[3].plot(taus, [r[2] for r in tau_rows], "o-", color=DATA, label="H(q): entropy of samples")
     axes[3].plot(taus, [r[0] for r in tau_rows], "s--", color=ACCENT, label="KL(p || q)")
     axes[3].axhline(Hs, color="k", lw=0.8, ls=":"); axes[3].text(taus[0], Hs + 0.1, "H(p)", fontsize=9)
     axes[3].set_xscale("log", base=2); axes[3].set_xticks(taus, [str(t) for t in taus])
     axes[3].set_xlabel("choice temperature τ  (0: pure confidence, ∞: random)"); axes[3].set_ylabel("nat")
-    axes[3].set_title("(d) 3×3, S = 3: Gumbel noise on the confidence"); axes[3].legend(fontsize=8)
+    axes[3].set_title("(d) 3×3, N = 3: Gumbel noise on the confidence"); axes[3].legend(fontsize=8)
     fig.savefig(out / "book19-parallel-error.png", dpi=DPI); plt.close(fig)
 
 
@@ -440,7 +441,7 @@ def fig_absorbing(out):
     rng = np.random.default_rng(0)
 
     def elbo(T, n_mc=3000):
-        """T-step absorbing ELBO with the oracle denoiser, linear alpha_u = 1 - u (L_T = 0, no reconstruction term)."""
+        """T-step absorbing ELBO with the oracle denoiser, linear mask probability mu_u = u (prior term is 0)."""
         total = 0.0
         for _ in range(n_mc):
             step = rng.integers(T, size=L)             # the step in which each token is unmasked: uniform
@@ -468,13 +469,13 @@ def fig_absorbing(out):
     axes[0].set_yticks(range(9), [f"{v:.2f}" for v in np.linspace(0, 1, 9)], fontsize=7)
     axes[0].set_xlabel("token position"); axes[0].set_ylabel("diffusion time u")
     axes[0].set_title("forward process: dark = [M]")
-    for name, a, da, c in [("linear: α = 1 − u", 1 - u, -np.ones_like(u), DATA),
-                           ("cosine: α = 1 − sin(πu/2)", 1 - np.sin(np.pi * u / 2),
-                            -np.pi / 2 * np.cos(np.pi * u / 2), NOISE)]:
-        axes[1].plot(u, -da / (1 - a), color=c, label="ELBO weight, " + name)
-        axes[1].plot(u, -da, color=c, ls="--", label="× mask prob. (per token)")
+    for name, mu, dmu, c in [("linear: μ = u", u, np.ones_like(u), DATA),
+                           ("cosine: μ = sin(πu/2)", np.sin(np.pi * u / 2),
+                            np.pi / 2 * np.cos(np.pi * u / 2), NOISE)]:
+        axes[1].plot(u, dmu / mu, color=c, label="ELBO weight, " + name)
+        axes[1].plot(u, dmu, color=c, ls="--", label="× mask prob. (per token)")
     axes[1].set_ylim(0, 6); axes[1].set_xlabel("diffusion time u")
-    axes[1].set_title("weight −α′/(1−α) on the masked-token CE")
+    axes[1].set_title("weight μ′/μ on the masked-token CE")
     axes[1].legend(fontsize=7)
     axes[2].plot(Ts, vals, "o-", color=DATA, label="T-step ELBO, oracle denoiser")
     axes[2].axhline(Hp, color="k", ls=":", label="H(p): exact NLL")
