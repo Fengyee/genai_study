@@ -37,13 +37,15 @@
 
 ## 编译成 PDF
 
-需要 Node.js 20+、Chromium 和中文字体（Noto Serif CJK SC 与 Noto Sans CJK SC；macOS 用系统自带的宋体与苹方）：
+编好的全书在仓库根目录：[genai-study-book.pdf](genai-study-book.pdf)（685 页，约 40 MiB）。它是 2026-12-25 的快照，之后改动的正文以 `docs/book/` 为准。
+
+自己编译需要 Node.js 20+、Chromium 和中文字体（Noto Serif CJK SC 与 Noto Sans CJK SC；macOS 用系统自带的宋体与苹方）：
 
 ```bash
 cd scripts/pdf && npm ci && npx playwright install chromium && node build.mjs
 ```
 
-输出在 `artifacts/pdf/genai-study-book.pdf`，带可点击的目录、书签与跨章链接。只编译部分章节用 `node build.mjs --only 05,07`。
+输出在 `artifacts/pdf/genai-study-book.pdf`，带可点击的目录、书签与跨章链接。只编译部分章节用 `node build.mjs --only 05,07`。更新根目录那份用 `node build.mjs --out ../../genai-study-book.pdf`；每次提交都会让 Git 历史增加约 40 MiB，建议攒够改动再更新。
 
 ## 第一次成功运行
 

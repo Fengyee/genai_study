@@ -19,7 +19,7 @@
 cd scripts/pdf && npm ci && cd ../.. && node scripts/pdf/build.mjs
 ```
 
-输出 `artifacts/pdf/genai-study-book.pdf`（不入库）。`--only 05,07` 只编指定章。需要 Node、Chromium（Playwright）和 Noto CJK 字体；公式报错、图片缺失、内容溢出或链接失效时退出码为 1。
+输出 `artifacts/pdf/genai-study-book.pdf`（不入库）；仓库根目录的 `genai-study-book.pdf` 是用 `--out` 编出的快照，已入库，不要每次小改都更新它。`--only 05,07` 只编指定章。需要 Node、Chromium（Playwright）和 Noto CJK 字体；公式报错、图片缺失、内容溢出或链接失效时退出码为 1。
 
 ## 尚未完成
 
@@ -31,4 +31,4 @@ cd scripts/pdf && npm ci && cd ../.. && node scripts/pdf/build.mjs
 ## 检查记录（2026-12-25，Linux 四核 CPU，PyTorch 2.6.0，Python 见 quality 日志）
 
 - `bash scripts/quality.sh`：退出码 0，含文档检查（2372 条本地链接）、19 个教学例子、226 项测试和各冒烟运行。锁文件里的 `+cpu` 轮子在本环境下载不到，PyTorch 改从 PyPI 安装同版本。
-- `node scripts/pdf/build.mjs`：退出码 0，685 页，63.4 MiB；抽看约 70 页。用 PyMuPDF 去重压缩会损坏 7 页的字形，所以不压缩。
+- `node scripts/pdf/build.mjs`：退出码 0，685 页，40.3 MiB；抽看约 70 页。`shrink.mjs` 做无损压缩（图片改用 PNG 预测或调色板编码，合并相同的流），压缩前为 63.4 MiB。压缩前后对比：175 张图解码后逐字节相同；全书 40 dpi 渲染只有第 446 页不同，该页在 110 dpi 和 poppler 下一致。PyMuPDF 的 `garbage=4` 会损坏 7 页的字形，不要用。
