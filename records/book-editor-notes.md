@@ -97,3 +97,109 @@
 ## ch15 (unfinished, caeb5d0): §1–§5.2 done; §4.4, §5.3, §6–§9, lineage, exercises, skeleton, summary, sources 待写. unused: book15-meanflow.png, book15-students.png. local Φ, f (consistency fn — clashes f=g^{-1}), w=dx/du=−v, w̄
 ## ch17 (draft, ad17995): all sections; unverified CogVideoX full-attn motivation, LAION scale; noise-levers png not re-viewed; local r_u, N, c_s/c_t, F_z, ρ (clashes ch08 ρ). added 2210.02303 2305.10474 2303.13439 2404.12391
 ## ch19 (draft): all sections; view book19-schedule.png, book19-two-token.png; from memory: MaskGIT Gumbel 4.5, VAR 680 tokens, MaskGIT FID 6.18/15.78, DALL·E/Parti numbers, figure numbers MaskGIT Fig2 VAR Fig4 MAR Figs 2/3/6; S symbol clash; α_u reused as survival prob. added 2301.00704 2203.01941 2312.02116 2110.02037
+
+# 2026-12-25 尚未对照原文的论文细节
+
+写作环境打不开 arxiv.org，下面各条只经过搜索摘要、官方代码或记忆核对。格式为“章 | 说法 | 论文”。核对后逐条删除。
+
+- 07 | 使用噪声方向路径 x_u=(1−u)x_0+uε | SD3
+- 18 | 256×384 阶段用 49 帧（§8.1 的假设）；d_ff=4d；Table 5 步数与 batch；35M 视频 / 2B 图像 | CogVideoX
+- 18 | "§3.3" 稳定化 | Diffusion Forcing
+- 18 | "§5.6" 流式队列；约 50% 数据被过滤 | Wan
+- 18 | 默认 shift 7 | HunyuanVideo
+- 18 | 梯度截断、滚动 KV cache | Self Forcing
+- 06 | 两份阅读指引的节号与式号；CIFAR-10 2.99 / 2.65 bits/dim | Score SDE、VDM
+- 19 | 阅读指引的节号 | MaskGIT、VAR、MAR、D3PM
+- 19 | AR 基线 FID 15.78 | MaskGIT
+- 19 | O(n⁶) 对 O(n⁴)、尺度表、K=4096 | VAR
+- 19 | FID 3.50 / 8.79 / 7.82；64/100/1000 步；每 token 4 个 t | MAR
+- 19 | K=8192（Parti 的 32×32、DALL·E）；FID 2.18 在 384 生成、w=1.65（LlamaGen）；2⁹+2⁹ 拆分（MAGVIT-v2）；CFG 随解码增强（Muse）；固定顺序掩码退化为 AR（D3PM）
+- 27 | Table 1 的排名怎样汇总 | SD3
+- 27 | 含有类似的 toy 实验 | JiT (2511.13720)
+- 27 | FID 24.7 对 58.6 | 2608.24881
+- 27 | FID 与 Chamfer 排名不一致 | 2611.40442
+- 27 | 约 50 万资产（项目页） | TRELLIS
+- 27 | 2510.16325、2608.27328 仅见于一次搜索
+- 10 | 引导 SDE 的 Langevin 目标强度 2w−1（本书自推，未对照原文） | Bradley & Nakkiran 2024
+- 20 | triplane 256²；6 通道双判别器输入；表情与姿态相关 | EG3D
+- 20 | L=16、F=2、T=2^19 | Instant-NGP；8 潜通道 | TRELLIS；α=1/β | VolSDF；16×16 tile、周期性降不透明度 | 3DGS；MLP 主干 | DreamFusion；无位置编码 | Point-E；阅读指引小节名 | NeRF、3DGS、EG3D
+- 20 | 512×32 = 16,384 潜变量（审稿改） | 3DShape2VecSet
+- 24 | 阅读指引的小节内容；小噪声、DCT、无通量边界；样本质量落后于标准扩散 | 2206.13397、2006.10739、2209.05557、2006.09661
+- 24 | 1/f²（仅二手来源） | Field 1987
+- 22 | 四维相机编码过线性层 | Zero-1-to-3；256² 与四视角相隔 90° | MVDream；1025 token、3×64²×80、adaLN 相机调制、MSE+LPIPS | LRM；14 通道、输入 256 输出 128、相机抖动 | LGM；12 通道 | GS-LRM；不透明度等于桶概率 | pixelSplat；LPIPS 与按距离降权 | CAT3D；3D 特征体与逐物体优化 | SyncDreamer、SV3D
+- 15 | LPIPS 使 FID 有偏；EMA 论证用可解例 | iCT；c=0.1、c_noise=ψ、嵌入与归一化改动 | sCM；蒸馏用 LPIPS、教师带引导采样 | InstaFlow；§4 内容 | PD；最小步 1/128 | Shortcut；引导写进训练目标 | MeanFlow；原始 CT 远差于 CD | CM
+- 25 | 规则目标网格的伪影与随机化；tomesd 省去 log-size 项 | ToMe for SD；图的指引 | DeepCache、TeaCache、Q-Diffusion；逐块延迟分析、解码器压缩、CFG 感知蒸馏 | SnapFusion；FLUX.1 57 层宽 3072、T5-XXL 约 4.7B、CLIP-L 约 0.12B、DiT-XL 675M | 模型配置
+- 17 | FVD 202.28/68.11/57.84；1000 万带描述视频 | VDM；656M/1521M 参数、150k/100k 步、多视角数据、引导 1→2.5 | SVD；3.6–35.7%、1460→1705、FID 差 1.1% 以内 | FVD content bias；十亿级图文对 | Make-A-Video；16 帧、式 (4)(5) | AnimateDiff；初始 α | Video LDM；节号表号图号
+- 21 | 引导权重 100、视角提示词、(1+ω)ε_c−ωε_∅ | DreamFusion；定理 1、2 的内容与记号、单粒子 VSD 胜过 SDS | ProlificDreamer；500 步 SDS、约 50 步细化 | DreamGaussian；退火分类器项 | CSD
+
+**15 (reviewer)**
+
+- 15 | §3/§4 and Algorithm 1–2 locations | 2202.00512
+- 15 | two-stage distillation | 2210.03142
+- 15 | 1-step quality clearly below 4-step | 2310.04378
+- 15 | c=0.1 and 10k warmup (confirmed only via third-party paper) | 2410.11081
+- 15 | LPIPS used in the distillation step | 2309.06380
+
+**22 (reviewer)**
+
+- 22 | 64×64×80 triplane, 1025 tokens, MSE+LPIPS, why DINO over CLIP | LRM
+- 22 | 256→128 U-Net resolution | LGM
+- 22 | raymap = origin + direction | CAT3D
+- 22 | LPIPS tolerates small misalignment (§8.5) | no source
+- 22 | 12-channel split | GS-LRM
+- 22 | camera angles added to noise embedding | SV3D
+- 22 | Plücker rays in a neural field | Light Field Networks
+
+**24 (reviewer)**
+
+- 24 | spectrum discussion includes scale invariance | Field 1987
+- 24 | NTK and bandwidth reading guide | Fourier Features 2006.10739
+- 24 | initialization derivation reading guide | SIREN 2006.09661
+- 24 | t=0 is data | SD3 2403.03206
+- 24 | first SIREN smooth, second adds detail | ImplicitTerrain
+
+**21 (reviewer)**
+
+- 21 | two reasons for dropping the U-Net Jacobian; A.4 sticking-the-landing | DreamFusion 2209.14988
+- 21 | about 500 first-stage SDS steps | DreamGaussian 2309.16653
+- 21 | fine stage renders at 512×512 | Magic3D 2211.10440
+- 21 | section/theorem numbering in the reading guide | ProlificDreamer 2305.16213
+- 21 | mechanism details | NFSD, ISM, Perp-Neg, Debiased-SDS
+
+**25 (reviewer)**
+
+- 25 | inactive tokens' K/V are read from cache | RAS 2502.10389
+- 25 | compares several indicators in a figure | TeaCache 2411.19108
+- 25 | 57 blocks, width 3072 | FLUX.1
+- 25 | T5-XXL encoder ≈4.7B parameters | T5
+- 25 | A100 80 GB: 312 TFLOP/s, ≈2.0 TB/s | NVIDIA datasheet
+
+**23 (reviewer; replaces the writer list)**
+
+- 23 | guidance formula and row/column alternating sampling | CAT4D 2411.18613
+- 23 | learnable vs point queries, KL-channel ablation | 3DShape2VecSet
+- 23 | editing and ablation sections in reading guide | TRELLIS
+- 23 | NeRF-first, then mesh-head training order | Shap-E
+- 23 | method summaries, from memory | Luo & Hu 2103.01458, PVD 2104.03670, LION 2210.06978, Equivariant Flows 2006.02425, Equivariant FM 2306.15030, D-NeRF 2011.13961, Deformable 3DGS 2309.13101, 4DGS 2310.08528
+- 23 | dataset sizes | LAION-5B, Objaverse, Objaverse-XL
+
+**26 (reviewer; replaces the writer list)**
+
+- 26 | 8 latent codes; additive action embeddings; PSNR-difference metric | Genie
+- 26 | actions enter through cross-attention | GameNGen
+- 26 | both state types needed | PlaNet 1811.04551
+- 26 | short branched rollouts | MBPO 1906.08253
+
+**10 §10 (writer)**
+
+- 10 | forward-process sampling, Jensen bound, dropped weights, shared u/ε | Diffusion-DPO 2311.12908
+- 10 | objective has no KL term | DDPO 2305.13301
+- 10 | (r−mean)/std advantage | GRPO 2402.03300
+- 10 | same SDE family as 07 §8.2 | Flow-GRPO 2505.05470
+- 10 | κ=(1−t)/t memoryless; large noise needs small steps | Adjoint Matching 2409.08861
+- 10 | ReFL backpropagates only late steps | ImageReward 2304.05977
+
+**16 (reviewer; replaces the writer list)**
+
+- 16 | original DMD does one fake update per student update | 2311.18828
+- 16 | student noise levels are a few fixed values including pure noise; hinge and R1; ablation rows | ADD 2311.17042
