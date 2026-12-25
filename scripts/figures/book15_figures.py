@@ -1,6 +1,6 @@
 """Analytic figures of docs/book/15-trajectory-distillation.md (no training).
 
-Deterministic.  Run from the repository root (about one minute, single CPU core):
+Deterministic.  Run from the repository root (a few minutes on one CPU core, mostly ct-bias):
 
     .venv/bin/python scripts/figures/book15_figures.py --outdir docs/assets
 """
@@ -13,6 +13,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import book15_toy as T  # noqa: E402
@@ -24,6 +25,11 @@ plt.rcParams["mathtext.fontset"] = "cm"
 
 BLUE, ORANGE, GREEN, RED, PURPLE, GRAY = "#1f5f99", "#da6a18", "#2a8a4a", "#c0392b", "#7d4fa3", "#8a8a8a"
 DPI = 160
+
+
+def plain_ticks(axis):
+    """Label log-axis decades as 0.1, 1, 10: some CJK fonts lack the minus sign used in exponents."""
+    axis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
 
 
 def lin_traj(z, us):
@@ -95,6 +101,7 @@ def fig_consistency_function(path):
     ax[0].plot([grid[-1]], [traj[-1, j]], "*", color=RED, ms=13)
     ax[0].set(xscale="log", xlim=(T.SBAR_MAX, 0.8 * T.SBAR_MIN), ylim=(-6, 6), xlabel=r"噪声级 $\bar\sigma$（对数轴，右端是数据）",
               ylabel="$x$", title="概率流 ODE 的轨迹：红点共享同一个端点")
+    plain_ticks(ax[0].xaxis)
 
     zs = np.linspace(-2.6, 2.6, 801)
     for s, c in ((0.1, BLUE), (0.3, GREEN), (1.0, ORANGE), (10.0, RED)):
@@ -231,6 +238,7 @@ def fig_ct_bias(path):
     ax[2].loglog(ns, err_cd[0] * ns[0] / ns, color=BLUE, ls=":", lw=1.0, label=r"参考斜率 $N^{-1}$")
     ax[2].loglog(ns, err_ct[0] * (ns[0] / ns) ** 0.5, color=RED, ls=":", lw=1.0, label=r"参考斜率 $N^{-1/2}$")
     ax[2].set(xlabel="离散级数 $N$", ylabel=r"$\mathbb{E}\,|f_N-f^*|$（在 $\bar\sigma_{\max}$ 处）", title="离散化偏差随 $N$ 的衰减")
+    plain_ticks(ax[2].xaxis); plain_ticks(ax[2].yaxis)
     ax[2].legend(frameon=False, fontsize=9, loc="lower left")
     fig.savefig(path, dpi=DPI)
     plt.close(fig)

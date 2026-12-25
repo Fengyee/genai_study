@@ -2,7 +2,7 @@
 
 Progressive distillation, consistency distillation (CD), consistency training (CT),
 MeanFlow, a shortcut model and reflow + distillation, all on the mixture of book15_toy.py with an exact
-teacher.  Single-threaded CPU, fixed seeds, about four minutes in total:
+teacher.  Single-threaded CPU, fixed seeds, 4 to 20 minutes depending on CPU load:
 
     .venv/bin/python scripts/figures/book15_students.py --outdir docs/assets
 """
