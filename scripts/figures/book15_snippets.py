@@ -60,3 +60,38 @@ out, dwbar = torch.func.jvp(wbar, (x, r, u), (w(x, u), torch.zeros(1000), torch.
 print("MeanFlow identity residual =", (out - (w(x, u) - (u - r) * dwbar)).abs().max().item())
 _, wrong = torch.func.jvp(lambda x, u, h: wbar(x, u - h, u), (x, u, u - r), (w(x, u), torch.ones(1000), torch.zeros(1000)))
 print("holding the interval (not r) fixed changes d/du wbar by up to", (wrong - dwbar).abs().max().item())
+
+# ---- hand-checkable numbers ----------------------------------------------------------------
+den = lambda x, s: x / (1 + s**2)                                          # data N(0, 1), VE
+step = lambda x, s, t: x + (t - s) * (x - den(x, s)) / s
+x2, x1 = 5.0, step(5.0, 2.0, 1.0)
+x0h = step(x1, 1.0, 0.5)
+print("sec 2: two steps", x1, x0h, " target", (x0h - 0.25 * x2) / 0.75, " one big step", step(x2, 2.0, 0.5),
+      " exact", 5 * (1.25 / 5) ** 0.5)
+
+# noise of the CT target at sbar_{n+1} = 1, normalised by the gap (exact f*, mixture data)
+rng = np.random.default_rng(0)
+x0, eps = T.sample_data(200_000, rng), rng.standard_normal(200_000)
+fhi = T.consistency(x0 + eps, 1.0)
+for gap in (0.9, 0.6, 0.3, 0.1, 0.03):
+    res = fhi - T.consistency(x0 + (1 - gap) * eps, 1 - gap)
+    print(f"sec 4: gap={gap:4.2f}  rms residual={np.sqrt((res**2).mean()):.4f}  rms residual / gap={np.sqrt((res**2).mean()) / gap:.3f}")
+
+# TrigFlow is the EDM denoiser in other coordinates; tangent of the exact f* by the TrigFlow formula
+psi, sd = torch.linspace(0.05, 1.5, 7), 0.5
+sb = sd * torch.tan(psi)
+print("sec 5: |c_skip * sec - cos| =", (sd**2 / (sb**2 + sd**2) / torch.cos(psi) - torch.cos(psi)).abs().max().item(),
+      " |c_out - sd sin| =", (sd * sb / torch.sqrt(sb**2 + sd**2) - sd * torch.sin(psi)).abs().max().item())
+F = lambda x, p: -torch.tan(p / 2) * x / sd                                # exact F for N(0, sd^2) data: dx/dpsi = 0
+xs = sd * torch.randn(7)
+val, dF = torch.func.jvp(F, (xs, psi), (torch.zeros(7), torch.ones(7)))
+print("sec 5: TrigFlow tangent of the exact consistency function =",
+      (-torch.cos(psi) * (sd * val - 0) - torch.sin(psi) * (xs + sd * dF)).abs().max().item())
+
+# data N(2, 0.5^2), linear path: MeanFlow and shortcut numbers from noise 1
+m, c2 = 2.0, 0.25
+x, u = torch.tensor(1.0), torch.tensor(1.0)
+val, dw = torch.func.jvp(wbar, (x, torch.tensor(0.0), u), (w(x, u), torch.tensor(0.0), torch.tensor(1.0)))
+print("sec 7: w, wbar, d/du wbar =", w(x, u).item(), val.item(), dw.item(), " identity:", (w(x, u) - dw).item())
+xh = flow(x, torch.tensor(0.5), u); x1 = flow(x, torch.tensor(0.0), u)
+print("sec 8: midpoint", xh.item(), " s1", ((xh - x) / 0.5).item(), " s2", ((x1 - xh) / 0.5).item(), " end", x1.item())

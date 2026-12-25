@@ -1,8 +1,8 @@
 """Train the small 1-D students compared in docs/book/15-trajectory-distillation.md.
 
 Progressive distillation, consistency distillation (CD), consistency training (CT),
-MeanFlow and a shortcut model, all on the mixture of book15_toy.py with an exact
-teacher.  Single-threaded CPU, fixed seeds, about three minutes in total:
+MeanFlow, a shortcut model and reflow + distillation, all on the mixture of book15_toy.py with an exact
+teacher.  Single-threaded CPU, fixed seeds, about four minutes in total:
 
     .venv/bin/python scripts/figures/book15_students.py --outdir docs/assets
 """
@@ -218,6 +218,60 @@ def sample_shortcut(model, z, n):
     return x
 
 
+# ------------------------------------------------------------------ reflow, then distillation (flow time t)
+def fit_velocity(model, pairs, steps, batch, only_t0=False):
+    """Regress x - z on the straight line between the two ends of a pair (only at t = 0: distillation)."""
+    opt = adam(model, 2e-3); sched = cosine(opt, steps)
+    for _ in range(steps):
+        z, x = pairs(batch)
+        t = torch.zeros(batch) if only_t0 else torch.rand(batch)
+        loss = ((model((1 - t) * z + t * x, t) - (x - z)) ** 2).mean()
+        opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+    return model
+
+
+def euler(model, z, n):
+    x = z.clone()
+    with torch.no_grad():
+        for k in range(n):
+            x = x + model(x, torch.full_like(z, k / n)) / n
+    return x
+
+
+def ode_pairs(model, n_pairs=100_000, n=100):
+    z0 = torch.randn(n_pairs)
+    z1 = euler(model, z0, n)
+
+    def draw(batch):
+        i = torch.randint(0, n_pairs, (batch,))
+        return z0[i], z1[i]
+    return draw
+
+
+def straightness(model, z, n=100):
+    """Str = int E |(z1 - z0) - v_t(z_t)|^2 dt along the model's own Euler trajectories."""
+    x, vs = z.clone(), []
+    with torch.no_grad():
+        for k in range(n):
+            vs.append(model(x, torch.full_like(z, k / n))); x = x + vs[-1] / n
+    return float(((torch.stack(vs) - (x - z)) ** 2).mean())
+
+
+def run_reflow(steps, batch, z, exact, log):
+    err = lambda x: float(np.abs(x.double().numpy() - exact).mean())
+    w1 = lambda x: T.w1_to_data(x.double().numpy(), 0.0)
+    rf1 = fit_velocity(MLP(2), lambda b: (torch.randn(b), sample_data(b)), steps, batch)
+    pairs1 = ode_pairs(rf1)
+    rf2 = fit_velocity(copy.deepcopy(rf1), pairs1, steps, batch)
+    for name, m, pairs in (("1-RF", rf1, pairs1), ("2-RF", rf2, ode_pairs(rf2))):
+        log(f"{name}: Str={straightness(m, z):.4f}  " + "  ".join(
+            f"{n}-step err={err(euler(m, z, n)):.4f} W1={w1(euler(m, z, n)):.4f}" for n in (1, 2, 4, 100)))
+        for k in (100, 1000, steps):
+            torch.manual_seed(50)
+            d = fit_velocity(copy.deepcopy(m), pairs, k, batch, only_t0=True)
+            log(f"  distilled from {name}, {k:5d} updates: 1-step err={err(euler(d, z, 1)):.4f} W1={w1(euler(d, z, 1)):.4f}")
+
+
 # ------------------------------------------------------------------ evaluation
 def evaluate(args):
     log = lambda s: print(f"[{time.time() - t0:6.1f}s] {s}", flush=True)
@@ -267,6 +321,8 @@ def evaluate(args):
         e_pd = float(np.abs(sample_pd(pd, z, n).double().numpy() - exact_ve).mean()) if n < 64 else float("nan")
         log(f"steps={n:2d}  map error: DDIM with exact teacher={e_ddim:.4f}  PD student={e_pd:.4f}")
         rows.append({"method": "PD table", "steps": n, "ddim": e_ddim, "pd": e_pd})
+    torch.manual_seed(5)
+    run_reflow(args.steps, args.batch, z, exact_lin, log)
     log(f"64-step DDIM teacher: W1={T.w1_to_data(ddim_oracle(64).double().numpy(), SMIN):.4f} "
         f"map_err={float(np.abs(ddim_oracle(64).double().numpy() - exact_ve).mean()):.4f}")
     return rows, maps, zn, exact_ve, exact_lin
@@ -276,7 +332,8 @@ def figure(rows, maps, zn, exact_ve, exact_lin, path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+    plt.rcParams["font.family"] = "sans-serif"
+    plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS", "WenQuanYi Zen Hei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     plt.rcParams["mathtext.fontset"] = "cm"
     colors = {"DDIM, exact teacher": "#8a8a8a", "PD student": "#1f5f99", "CD student": "#da6a18",
@@ -304,6 +361,7 @@ def figure(rows, maps, zn, exact_ve, exact_lin, path):
     ax[2].set(xscale="log", yscale="log", xticks=[1, 2, 4], xticklabels=["1", "2", "4"], xlabel="采样步数（网络调用次数）",
               ylabel=r"$W_1$（生成分布到数据分布）", title="分布误差随步数的变化")
     ax[2].minorticks_off()
+    ax[2].set_yticks([0.02, 0.05, 0.1, 0.2, 0.5], ["0.02", "0.05", "0.1", "0.2", "0.5"])
     fig.legend(*ax[2].get_legend_handles_labels(), frameon=False, fontsize=9, loc="outside right center")
     fig.savefig(path, dpi=160)
     plt.close(fig)
