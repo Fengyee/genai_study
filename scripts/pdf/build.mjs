@@ -78,17 +78,24 @@ function makeRenderer() {
     if (!state.src.startsWith('$`', state.pos)) return false;
     const end = state.src.indexOf('`$', state.pos + 2);
     if (end < 0) return false;
-    if (!silent) state.push('gh_math', '', 0).content = state.src.slice(state.pos + 2, end);
-    state.pos = end + 2;
+    const [tail] = state.src.slice(end + 2).match(/^[，。、；：！？）」』”’,.;:!?)]*/);
+    if (!silent) Object.assign(state.push('gh_math', '', 0), { content: state.src.slice(state.pos + 2, end), meta: tail });
+    state.pos = end + 2 + tail.length;
     return true;
   });
-  md.renderer.rules.gh_math = (tokens, i, _o, env) => tex(tokens[i].content, false, env.id);
+  md.renderer.rules.gh_math = (tokens, i, _o, env) => {
+    // Put closing punctuation inside KaTeX's last unbreakable box, so that it never starts a line.
+    const html = tex(tokens[i].content, false, env.id);
+    const tail = tokens[i].meta && `<span class="tail">${escape(tokens[i].meta)}</span>`;
+    return tail ? html.replace(/((?:<\/span>){3})?$/, (close) => tail + close) : html;
+  };
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, i, options, env, self) => {
     const lang = tokens[i].info.trim().split(/\s+/)[0];
     if (lang === 'math') return `<div class="eq">${tex(tokens[i].content, true, env.id)}</div>\n`;
     if (lang === 'mermaid') return `<pre class="mermaid">${escape(tokens[i].content)}</pre>\n`;
-    return fence(tokens, i, options, env, self);
+    const html = fence(tokens, i, options, env, self);
+    return tokens[i].content.split('\n').length <= 36 ? html.replace('<pre', '<pre class="keep"') : html;
   };
   md.core.ruler.push('book_links', (state) => {
     const { env } = state;

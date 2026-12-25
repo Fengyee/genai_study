@@ -25,6 +25,8 @@ tr { break-inside: avoid; }
 pre, code { font-family: "DejaVu Sans Mono", "Noto Sans Mono CJK SC", Menlo, monospace; }
 code { font-size: .84em; background: #f3f4f6; padding: 0 2pt; border-radius: 2pt; overflow-wrap: anywhere; }
 pre { background: #f6f8fa; border: .5pt solid #dde1e6; border-radius: 3pt; padding: 6pt 8pt; white-space: pre-wrap; line-height: 1.45; font-size: 8.1pt; }
+.katex .tail { font-family: "Noto Serif CJK SC", serif; font-size: .8264em; }
+pre.keep { break-inside: avoid; }
 pre code { font-size: inherit; background: none; padding: 0; }
 pre.mermaid { background: none; border: 0; text-align: center; break-inside: avoid; }
 pre.mermaid svg { max-width: 100%; height: auto; }
