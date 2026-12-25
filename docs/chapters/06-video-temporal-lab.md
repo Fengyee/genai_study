@@ -1,6 +1,6 @@
 # 06 · CPU 视频实验：图像看起来相同，时间关系却错了
 
-**先修**：[00 概率与实验基础](00-foundations.md)、[05 评价与实验诊断](05-evaluation.md)；会操作 PyTorch 张量的维度和均值。无需先训练生成模型。
+**先修**：[00 概率与实验基础](_archive/00-foundations.md)、[05 评价与实验诊断](_archive/05-evaluation.md)；会操作 PyTorch 张量的维度和均值。无需先训练生成模型。
 
 **完成后应能**：构造空间统计相同但时间顺序不同的视频，正确报告帧率与时长，解释静态视频为什么能“骗过”某些平滑性指标，并为已知运动任务选择互补诊断。
 
@@ -201,4 +201,4 @@ E_{\mathrm{set}}=\frac12\left[
 
 - 本章合成亮点、置换反例与指标由仓库代码直接定义；均值置换不变性、单位换算和质心公式在正文完整给出，可通过 NumPy/PyTorch 数组独立核对。实践不使用第三方训练数据或预训练模型。
 - Unterthiner et al., [Towards Accurate Generative Models of Video: A New Metric & Challenges](https://arxiv.org/abs/1812.01717)，2018 预印本、ICLR 2019 workshop：用于理解为什么视频评价需要时空信息。本章没有实现 FVD，也没有借用论文性能数字；本轮未在线逐页核验论文全文。
-- 回到 [05 评价章](05-evaluation.md) 设计多个互补指标，再用 [研究模板](../reading-paper-template.md) 明确任务、数据、单位、对照和统计范围。具备实际模型与预算后，沿 [04 研究路线](04-image-video-roadmap.md) 扩展到图像到视频研究。
+- 回到 [05 评价章](_archive/05-evaluation.md) 设计多个互补指标，再用 [研究模板](../reading-paper-template.md) 明确任务、数据、单位、对照和统计范围。具备实际模型与预算后，沿 [04 研究路线](_archive/04-image-video-roadmap.md) 扩展到图像到视频研究。

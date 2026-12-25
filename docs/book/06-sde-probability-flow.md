@@ -986,6 +986,6 @@ $`x_0`$ 与 $`y`$ 联合高斯，$`\mathrm{Var}(x_0)=1`$，$`\mathrm{Var}(y)=1+1
 - Anderson, *Reverse-time diffusion equation models*, Stochastic Processes and their Applications 12(3), 1982，[DOI 10.1016/0304-4149(82)90051-5](https://doi.org/10.1016/0304-4149(82)90051-5)：反向时间 SDE。
 - Song, Durkan, Murray & Ermon, *Maximum Likelihood Training of Score-Based Diffusion Models*, NeurIPS 2021，[arXiv:2101.09258](https://arxiv.org/abs/2101.09258)：likelihood weighting $`\lambda=g^2`$。
 - Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)；Song & Ermon, *Generative Modeling by Estimating Gradients of the Data Distribution*, NeurIPS 2019，[arXiv:1907.05600](https://arxiv.org/abs/1907.05600)：本章取极限的两个离散模型。
-- 仓库内的相关材料：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)（同一套 $`u,\alpha,\sigma`$ 记号下的 DDIM 与 SVD 采样坐标）；[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)；旧版 [02 扩散](../chapters/02-diffusion.md)。
+- 仓库内的相关材料：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)（同一套 $`u,\alpha,\sigma`$ 记号下的 DDIM 与 SVD 采样坐标）；[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)；旧版 [02 扩散](../chapters/_archive/02-diffusion.md)。
 
 下一章：[07 Flow matching 与 rectified flow](07-flow-matching.md)。

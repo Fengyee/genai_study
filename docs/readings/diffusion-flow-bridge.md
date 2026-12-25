@@ -1,6 +1,6 @@
 # 从噪声预测到生成速度：扩散、DDIM与Flow Matching的桥梁
 
-**先修：** [02扩散](../chapters/02-diffusion.md)、[03 Flow Matching](../chapters/03-flow-matching.md)、条件期望与常微分方程。**学习目标：** 从同一高斯扰动路径推导噪声、去噪器、score和速度的关系；核对时间方向、系数与端点；解释DDIM和SVD确定更新所用的坐标。
+**先修：** [02扩散](../chapters/_archive/02-diffusion.md)、[03 Flow Matching](../chapters/_archive/03-flow-matching.md)、条件期望与常微分方程。**学习目标：** 从同一高斯扰动路径推导噪声、去噪器、score和速度的关系；核对时间方向、系数与端点；解释DDIM和SVD确定更新所用的坐标。
 
 这是可选的理论专题，可配合[09图像推理](../chapters/09-pretrained-image-lab.md)和[10视频推理](../chapters/10-pretrained-video-lab.md)阅读。只需基础NumPy环境即可运行下面的解析检查。随机微积分部分使用一个密度演化公式，完整推导定位到原论文；本页核验公式、原始实现与小数组，模型训练和生成效果沿各实验的实际记录判断。
 

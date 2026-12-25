@@ -816,7 +816,7 @@ score $`\nabla_x\log p`$ 是不含归一化常数的分布描述。它可以只�
 
 - **切片 score matching。** 用随机投影 $`v^\top\nabla s_\theta v`$ 估计迹，保留“学的是未加噪分布的 score”这一性质，代价是二阶导。Song et al., [arXiv:1905.07088](https://arxiv.org/abs/1905.07088)。
 - **Tweedie 的二阶版本。** 对 §3.2 的恒等式再求一次导，可得后验协方差 $`\mathrm{Cov}(x_0\mid x_u)=\tfrac{b^2}{a^2}\big(I+b^2\nabla^2\log p_u(x_u)\big)`$：score 的 Jacobian 给出去噪的不确定度。
-- **本仓库的延伸阅读。** [扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)在连续时间的高斯路径上重做本章 §3 的换算，并接到概率流 ODE；旧版[扩散章](../chapters/02-diffusion.md)有二维 DDPM 实验，可在学完 05 章后运行。
+- **本仓库的延伸阅读。** [扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)在连续时间的高斯路径上重做本章 §3 的换算，并接到概率流 ODE；旧版[扩散章](../chapters/_archive/02-diffusion.md)有二维 DDPM 实验，可在学完 05 章后运行。
 
 ## 来源
 

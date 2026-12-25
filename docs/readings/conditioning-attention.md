@@ -1,6 +1,6 @@
 # 条件怎样进入生成网络：从文本token到单向量图像条件
 
-**先修：** [04研究路线](../chapters/04-image-video-roadmap.md)的潜空间与条件控制、矩阵乘法和softmax；结合[09图像推理](../chapters/09-pretrained-image-lab.md)与[10视频推理](../chapters/10-pretrained-video-lab.md)阅读。**学习目标：** 标出交叉注意力中查询和条件的轴；追踪两种CLIP输出；用单token和置换反例检验条件接口。
+**先修：** [04研究路线](../chapters/_archive/04-image-video-roadmap.md)的潜空间与条件控制、矩阵乘法和softmax；结合[09图像推理](../chapters/09-pretrained-image-lab.md)与[10视频推理](../chapters/10-pretrained-video-lab.md)阅读。**学习目标：** 标出交叉注意力中查询和条件的轴；追踪两种CLIP输出；用单token和置换反例检验条件接口。
 
 本页核对固定论文、模型配置与推理源码，使用小型CPU张量验证代数。既有图像/视频的运行与质量证据沿用对应实验报告，本页没有新增模型推理或训练。
 

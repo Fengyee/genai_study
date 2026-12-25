@@ -1,8 +1,10 @@
 # 04 · 从二维实验走向图像与视频生成
 
-**先修与依赖：** [02 扩散](02-diffusion.md)、[03 Flow matching](03-flow-matching.md)；沿完整路线完成[05评价](05-evaluation.md)、[07图像生成](07-image-flow-lab.md)、[08条件引导](08-image-guidance-lab.md)和[06视频时序反例](06-video-temporal-lab.md)，再设计研究实验。**目标：** 解释从 toy 分布到图像/视频增加了哪些问题；辨别模型、训练方法和采样器；为一个可验证的研究问题设计实验。
+> 第一版课程的存档。新版内容见 [全书对应章节](../../book/27-research.md)。
 
-**当前范围：** 这是一份以 **2015—2024 年代表工作**为锚点的研究入门路线，连接2025–2026专题阅读卡。可执行路径包括 [07/08的小图像生成与引导](08-image-guidance-lab.md)、[09的预训练SD1.4图像推理](09-pretrained-image-lab.md)，[06的合成视频时序诊断](06-video-temporal-lab.md)，以及[10的SVD视频运行与失败分析](10-pretrained-video-lab.md)。发布尺寸的视频质量基线继续按资源和评价协议推进。
+**先修与依赖：** [02 扩散](02-diffusion.md)、[03 Flow matching](03-flow-matching.md)；沿完整路线完成[05评价](05-evaluation.md)、[07图像生成](../07-image-flow-lab.md)、[08条件引导](../08-image-guidance-lab.md)和[06视频时序反例](../06-video-temporal-lab.md)，再设计研究实验。**目标：** 解释从 toy 分布到图像/视频增加了哪些问题；辨别模型、训练方法和采样器；为一个可验证的研究问题设计实验。
+
+**当前范围：** 这是一份以 **2015—2024 年代表工作**为锚点的研究入门路线，连接2025–2026专题阅读卡。可执行路径包括 [07/08的小图像生成与引导](../08-image-guidance-lab.md)、[09的预训练SD1.4图像推理](../09-pretrained-image-lab.md)，[06的合成视频时序诊断](../06-video-temporal-lab.md)，以及[10的SVD视频运行与失败分析](../10-pretrained-video-lab.md)。发布尺寸的视频质量基线继续按资源和评价协议推进。
 
 ## 1. 高维生成多了什么
 
@@ -31,13 +33,13 @@ flowchart LR
 
 **要核对的三个假设：** 潜变量是否缩放、使用何种编码输出（均值或采样）、训练与推理是否用相同的自编码器。替换 VAE 时，应逐项核对潜空间接口，并检查其对尺度和解码质量的影响。
 
-LDM 的自编码器同时使用感知损失和基于局部图块的对抗目标；论文分别研究弱 KL 正则与 VQ 正则。训练潜扩散时复用已经训练好的表示，按具体配置核对编码器、解码器与损失。固定原文的定位见 [图像与视频来源核验](../image-video-source-audit.md)。
+LDM 的自编码器同时使用感知损失和基于局部图块的对抗目标；论文分别研究弱 KL 正则与 VQ 正则。训练潜扩散时复用已经训练好的表示，按具体配置核对编码器、解码器与损失。固定原文的定位见 [图像与视频来源核验](../../image-video-source-audit.md)。
 
-完成09章的环境准备后，可用[固定VAE往返实验](../vae-reconstruction-report.md)单独观察表示阶段：同一图像编码后比较后验均值、三个采样种子和缩放接口，保留全部原始数组与显示图。练习将重建误差、解码器的最优latent问题和生成分布评价分别定义。
+完成09章的环境准备后，可用[固定VAE往返实验](../../vae-reconstruction-report.md)单独观察表示阶段：同一图像编码后比较后验均值、三个采样种子和缩放接口，保留全部原始数组与显示图。练习将重建误差、解码器的最优latent问题和生成分布评价分别定义。
 
 ## 3. 条件控制与引导
 
-文本到图像系统通常包含文本表示模型和带条件的生成网络。交叉注意力用当前空间特征查询已编码条件；条件编码器、tokenization、训练数据和损失共同影响文本遵循。配套[条件接口专题](../readings/conditioning-attention.md)从Q/K/V形状推导汇聚过程，对照SD1.4与SVD的CLIP输出，再用单token与mask置换反例检查接口。
+文本到图像系统通常包含文本表示模型和带条件的生成网络。交叉注意力用当前空间特征查询已编码条件；条件编码器、tokenization、训练数据和损失共同影响文本遵循。配套[条件接口专题](../../readings/conditioning-attention.md)从Q/K/V形状推导汇聚过程，对照SD1.4与SVD的CLIP输出，再用单token与mask置换反例检查接口。
 
 Classifier-free guidance（CFG）常把无条件与有条件噪声预测组合为
 
@@ -52,7 +54,7 @@ $`s=1`$ 得到有条件预测，$`s=0`$ 得到无条件预测。CFG 原论文式
 
 引导增强条件方向，效果需要沿强度扫描。CFG 原论文的 ImageNet 实验中，更强引导减少样本多样性，图3展示过饱和颜色；表1的 FID 在低强度处较好，继续增加引导后上升。两分支通常各需一次网络预测（可以组成 batch），成本要实测。迁移到其它预测参数化或引导方法时，需重新核对系数与实现。
 
-可运行的配套任务见 [08 条件丢弃与小图像引导](08-image-guidance-lab.md)：在CPU训练空条件分支，并固定模型/噪声比较速度引导强度。该实验沿用flow的预测量与时间方向，同时保存两分支计算成本、几何变化和原始像素诊断。
+可运行的配套任务见 [08 条件丢弃与小图像引导](../08-image-guidance-lab.md)：在CPU训练空条件分支，并固定模型/噪声比较速度引导强度。该实验沿用flow的预测量与时间方向，同时保存两分支计算成本、几何变化和原始像素诊断。
 
 ## 4. 从 U-Net 到 Diffusion Transformer
 
@@ -62,7 +64,7 @@ DiT 论文将 $`256\times256\times3`$ 图像编码为 $`32\times32\times4`$ 潜�
 
 每个注意力头的密集注意力矩阵有 $`L^2`$ 个元素，所以这里将 $`p`$ 从4减到2会使该矩阵元素数增加16倍。实际总成本还包括线性投影、MLP、网络宽度、层数与算子实现；算子融合和重计算也会改变峰值显存。比较延迟和内存时应固定这些条件并实际测量。
 
-配套[空间token与位置专题](../readings/spatial-tokens-and-position.md)把这组计数连到实际张量：按索引重排潜网格，用共享线性投影连接卷积与patch嵌入，再以置换反例解释位置绑定，最后把预测token还原为BCHW。一个CPU块检查完整接口，三题练习核对排列、秩与输出坐标。
+配套[空间token与位置专题](../../readings/spatial-tokens-and-position.md)把这组计数连到实际张量：按索引重排潜网格，用共享线性投影连接卷积与patch嵌入，再以置换反例解释位置绑定，最后把预测token还原为BCHW。一个CPU块检查完整接口，三题练习核对排列、秩与输出坐标。
 
 ## 5. 视频：表示、时间与条件一起改变
 
@@ -74,9 +76,9 @@ DiT 论文将 $`256\times256\times3`$ 图像编码为 $`32\times32\times4`$ 潜�
 - **Stable Video Diffusion（2023 预印本）**：阅读数据筛选与分阶段训练。固定官方 README 的 SVD/SVD-XT 发布面向**图像到视频**，输入契约应从对应权重与推理入口核对。
 - **CogVideoX（2024 首发）**：阅读 3D 视频压缩与 Transformer 设计，核对具体模型版本支持的条件、分辨率和时长。后续仓库扩展的能力需按对应版本注明来源；2024 首发论文的结论以原文为准。
 
-配套 [SVD与CogVideoX训练阅读卡](../readings/video-training-svd-cogvideox.md) 已核验固定全文与发布配置：SVD的预条件去噪、分阶段训练和帧轴引导，CogVideoX的时间压缩、联合注意力和VP目标，均附可执行CPU检查。论文报告与具体权重的帧数、精度、结构及许可差异集中记录。
+配套 [SVD与CogVideoX训练阅读卡](../../readings/video-training-svd-cogvideox.md) 已核验固定全文与发布配置：SVD的预条件去噪、分阶段训练和帧轴引导，CogVideoX的时间压缩、联合注意力和VP目标，均附可执行CPU检查。论文报告与具体权重的帧数、精度、结构及许可差异集中记录。
 
-**研究反例。** 每帧都很清晰，但角色服装不断变化；单帧图像质量指标可能很好，视频整体仍失败。平均帧级指标不能代替时间一致性检查。先用 [06 视频时序实验](06-video-temporal-lab.md) 检验更简单、可精确控制的情形：保持一组光点帧完全相同，只打乱顺序，即可改变运动。静止对照进一步说明“相邻帧变化越小越好”可能奖励不动的输出。
+**研究反例。** 每帧都很清晰，但角色服装不断变化；单帧图像质量指标可能很好，视频整体仍失败。平均帧级指标不能代替时间一致性检查。先用 [06 视频时序实验](../06-video-temporal-lab.md) 检验更简单、可精确控制的情形：保持一组光点帧完全相同，只打乱顺序，即可改变运动。静止对照进一步说明“相邻帧变化越小越好”可能奖励不动的输出。
 
 ## 6. 评价协议先于排行榜
 
@@ -108,11 +110,11 @@ FID 的常用形式是在固定特征空间中，用均值和协方差拟合两�
 python -m genai_study.video_diagnostics --output artifacts/video-counterexample
 ```
 
-查看 `contact_sheet.png` 中移动、乱序、静止三组光点序列，并按 [06 章](06-video-temporal-lab.md) 解释 `metrics.json` 的指标定义与单位。原始帧同时保存在 `frames.npz`。预先预测哪些统计对帧顺序不敏感、哪些诊断会变化，再与本次输出核对。这个确定构造的反例可帮助选择真实视频任务的时序指标。
+查看 `contact_sheet.png` 中移动、乱序、静止三组光点序列，并按 [06 章](../06-video-temporal-lab.md) 解释 `metrics.json` 的指标定义与单位。原始帧同时保存在 `frames.npz`。预先预测哪些统计对帧顺序不敏感、哪些诊断会变化，再与本次输出核对。这个确定构造的反例可帮助选择真实视频任务的时序指标。
 
 ### 已提供起点：预训练图像模型的受控实验
 
-[09章](09-pretrained-image-lab.md)已提供固定SD1.4权重的CPU推理与配对CFG操作。沿下面协议扩展提示和种子集合：
+[09章](../09-pretrained-image-lab.md)已提供固定SD1.4权重的CPU推理与配对CFG操作。沿下面协议扩展提示和种子集合：
 
 1. 固定代码提交、权重 revision、依赖、硬件、精度、提示集合、种子集合和基础采样器。
 2. 先完成一个最低配置的样本，记录实际时间和峰值内存；据此设置总成本上限。
@@ -181,7 +183,7 @@ $`s=5`$。展开两式后，有条件项系数均为5，无条件项系数均为
 | FID 实现敏感性 | Parmar et al., [On Aliased Resizing and Surprising Subtleties in GAN Evaluation](https://arxiv.org/abs/2104.11222)；[作者实现](https://github.com/GaParmar/clean-fid) | CVPR 2022；resize、压缩与实现差异 |
 | 视频特征评价 | Unterthiner et al., [Towards Accurate Generative Models of Video: A New Metric & Challenges](https://arxiv.org/abs/1812.01717) | 2018 首发预印本；FVD，不代表覆盖所有视频质量维度 |
 
-本章为原创教学解释，外部论文、代码和权重归原作者所有。[图像与视频来源核验](../image-video-source-audit.md) 记录 LDM、CFG、DiT 的固定论文版本、页码、公式、PDF 哈希与独立尺寸推导。
+本章为原创教学解释，外部论文、代码和权重归原作者所有。[图像与视频来源核验](../../image-video-source-audit.md) 记录 LDM、CFG、DiT 的固定论文版本、页码、公式、PDF 哈希与独立尺寸推导。
 
 ### 本轮可访问原始实现核对（2026-11-10）
 
@@ -192,14 +194,14 @@ $`s=5`$。展开两式后，有条件项系数均为5，无条件项系数均为
 - [SVD · `e8cd657`](https://github.com/Stability-AI/generative-models/blob/e8cd657656fa5d61688191730d0e03242bf4ed44/README.md)：公开 SVD 标为 image-to-video，区分它与仓库后续其它模型。
 - [CogVideoX · `7a1af71`](https://github.com/THUDM/CogVideo/blob/7a1af7154511e0ce4e4be8d62faa8c5e5a3532d2/README.md)：3D Causal VAE，以及图像到视频功能是后续单独发布的模型变体。
 
-发布环境后已恢复 arXiv 访问，LDM/CFG/DiT 的上述主张已对照固定 PDF 核验；SVD/CogVideoX的训练论文、公开配置和许可进一步整理于配套阅读卡。[10章](10-pretrained-video-lab.md)已完成固定SVD的CPU运行与低分辨率失败分析，发布尺寸视频质量基线继续按backlog推进。
+发布环境后已恢复 arXiv 访问，LDM/CFG/DiT 的上述主张已对照固定 PDF 核验；SVD/CogVideoX的训练论文、公开配置和许可进一步整理于配套阅读卡。[10章](../10-pretrained-video-lab.md)已完成固定SVD的CPU运行与低分辨率失败分析，发布尺寸视频质量基线继续按backlog推进。
 
 ## 进一步阅读：把结构映射到真实系统
 
-完成 [07 CPU小图像实验](07-image-flow-lab.md) 后，可用 [Wan 2025阅读卡](../readings/wan-video-2025.md) 对照图像/视频的潜表示、patch token、时间采样与I2V接口。阅读卡提供固定版本的原文定位与独立token数推导，作为后续权重实践的准备。
+完成 [07 CPU小图像实验](../07-image-flow-lab.md) 后，可用 [Wan 2025阅读卡](../../readings/wan-video-2025.md) 对照图像/视频的潜表示、patch token、时间采样与I2V接口。阅读卡提供固定版本的原文定位与独立token数推导，作为后续权重实践的准备。
 
-[ResTok 2026阅读卡](../readings/restok-image-ar-2026.md)补充类别条件的离散图像生成路径：分层tokenizer、分组自回归、分类logits的CFG与重建/生成评价，连接01的因果性和本章的表示学习研究线。
+[ResTok 2026阅读卡](../../readings/restok-image-ar-2026.md)补充类别条件的离散图像生成路径：分层tokenizer、分组自回归、分类logits的CFG与重建/生成评价，连接01的因果性和本章的表示学习研究线。
 
-[LTX-2 2026阅读卡](../readings/ltx2-video-audio-2026.md)把视频扩展到音画联合：链式条件模型可表达联合分布，独立边缘模型会丢失对应关系；双流去噪、跨模态条件、时间坐标与具体采样循环都需要逐项核对。CPU反例与固定源码计数连接06的时序评价和08的引导约定。
+[LTX-2 2026阅读卡](../../readings/ltx2-video-audio-2026.md)把视频扩展到音画联合：链式条件模型可表达联合分布，独立边缘模型会丢失对应关系；双流去噪、跨模态条件、时间坐标与具体采样循环都需要逐项核对。CPU反例与固定源码计数连接06的时序评价和08的引导约定。
 
-研究采样加速时，读[少步生成专题](../readings/consistency-endpoint-map.md)：从概率流轨迹推导一致性端点映射，比较Euler网格、引导蒸馏和CD/CT训练对象，并核对正端点、初始分布与实际调用数。
+研究采样加速时，读[少步生成专题](../../readings/consistency-endpoint-map.md)：从概率流轨迹推导一致性端点映射，比较Euler网格、引导蒸馏和CD/CT训练对象，并核对正端点、初始分布与实际调用数。

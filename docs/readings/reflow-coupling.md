@@ -1,6 +1,6 @@
 # Reflow：用生成端点更新耦合
 
-**先修：** [03 Flow Matching](../chapters/03-flow-matching.md)的条件期望、线性插值与ODE，特别是[C. 一个能完全推导的边缘速度](../chapters/03-flow-matching.md#c-一个能完全推导的边缘速度)。**完成后应能：** 写出reflow的新配对数据；解释每轮保持哪些边缘；用两个Gaussian例区分时间仿射轨迹与全局最优传输。
+**先修：** [03 Flow Matching](../chapters/_archive/03-flow-matching.md)的条件期望、线性插值与ODE，特别是[C. 一个能完全推导的边缘速度](../chapters/_archive/03-flow-matching.md#c-一个能完全推导的边缘速度)。**完成后应能：** 写出reflow的新配对数据；解释每轮保持哪些边缘；用两个Gaussian例区分时间仿射轨迹与全局最优传输。
 
 本页沿用03章的时间方向：0为源、1为目标。局部符号$`X_0,X_1`$分别表示这两个端点，$`\pi`$表示其联合分布，$`c`$表示位移成本。Rectified Flow（RF）预测瞬时速度；reflow通过生成端点更新训练耦合。[MeanFlow卡](meanflow-average-velocity.md)研究给定轨迹的两时间平均速度与JVP目标。两张卡分别回答配对怎样改变、网络预测什么。
 

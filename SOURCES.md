@@ -10,7 +10,7 @@
 - arxiv.org 的直接访问被云代理 403 拒绝，因此不能声称本轮逐篇重新阅读全文。章节依据经典公式、可访问的作者代码及独立解析检查编写；新颖性/最新排名不在本轮结论范围。
 - DDPM 作者实现：[hojonathanho/diffusion 固定版本](https://github.com/hojonathanho/diffusion/blob/1e0dceb3b3495bbe19116a5e1b3596cd0706c543/diffusion_tf/diffusion_utils.py)，核对 forward marginal、posterior variance 和 epsilon parameterization。
 - Meta Flow Matching：[固定版本 affine path](https://github.com/facebookresearch/flow_matching/blob/11568d37f8d5a080e12aa7b5305d9c35ae07d136/flow_matching/path/affine.py)，核对仿射路径与路径导数。它的 scheduler 命名和本文符号映射需以各章说明为准。
-- 图像/视频的 LDM、DiT、SVD、CogVideoX 官方 README 已读取并固定 commit，详见 [04章来源核验](docs/chapters/04-image-video-roadmap.md)。核验范围是接口与定位，不能替代全文效果复现。
+- 图像/视频的 LDM、DiT、SVD、CogVideoX 官方 README 已读取并固定 commit，详见 [04章来源核验](docs/chapters/_archive/04-image-video-roadmap.md)。核验范围是接口与定位，不能替代全文效果复现。
 - Apache-2.0 许可证正文取自 Apache 官方 GitHub 组织的 `.github/LICENSE`，版本 2.0（2004-01）。
 
 ## 后续核验规则
@@ -69,7 +69,7 @@
 
 2026-11-11对固定提交9f5b3b6中的23份来源入口文档执行一次[外部可达性检查](records/reader-checks/source-links-20261111.json)：98个去重来源URL的最终HTTP状态均为200，记录4个正常重定向；全部使用HEAD，正文下载0字节。PDF/模型资产与本仓PR/Actions链接按计划排除。此记录核验HTTP入口，论文内容、锚点及科学主张沿用各专题的固定来源与独立审查。
 
-[05提示簇重采样反例](docs/chapters/05-evaluation.md#可运行反例复制结果不会增加独立提示)读取Efron/Narasimhan的[作者稿](https://efron.ckirby.su.domains/papers/2018Automatic-Construction-BCIs.pdf)，PDF SHA `117c03df5fecf8954c21a1faeef2eb249f33fa24bd9969c5de91d1b5d5a19184`，第6–7页§3式(3.1)–(3.7)给出IID观测和有放回抽样定义。提示差复制与方差变化为本仓库独立构造；完整27种分布与错误按行抽样经Fraction枚举/卷积核验，[证据](records/reader-checks/prompt-bootstrap/README.md)明确条件分布、权重与置信区间的验证范围。
+[05提示簇重采样反例](docs/chapters/_archive/05-evaluation.md#可运行反例复制结果不会增加独立提示)读取Efron/Narasimhan的[作者稿](https://efron.ckirby.su.domains/papers/2018Automatic-Construction-BCIs.pdf)，PDF SHA `117c03df5fecf8954c21a1faeef2eb249f33fa24bd9969c5de91d1b5d5a19184`，第6–7页§3式(3.1)–(3.7)给出IID观测和有放回抽样定义。提示差复制与方差变化为本仓库独立构造；完整27种分布与错误按行抽样经Fraction枚举/卷积核验，[证据](records/reader-checks/prompt-bootstrap/README.md)明确条件分布、权重与置信区间的验证范围。
 
 [MeanFlow两时间平均速度](docs/readings/meanflow-average-velocity.md)固定2025-05-19论文`2505.13447v1`及作者2025-07-08 commit `58d099c0fa197bd31b9a7b51727a76019ae5fdbe`。核对式3–12、两时间JVP换元、停止目标梯度、对角边界与一次采样；Gaussian及独立二维线性场检验身份和端点，作者三个采样函数以解析替身核对调用。ImageNet FID、图像训练与速度数字按作者协议归属；[证据索引](records/measurements/meanflow-average-velocity/README.md)保留SHA、执行范围与MIT许可。
 

@@ -1,6 +1,6 @@
 # 从 SVD 到 CogVideoX：视频表示、训练与公开模型接口
 
-**先修：** [02 扩散](../chapters/02-diffusion.md)、[04 图像与视频路线](../chapters/04-image-video-roadmap.md)、[05 评价](../chapters/05-evaluation.md)、[06 视频时序反例](../chapters/06-video-temporal-lab.md)。[08 引导实验](../chapters/08-image-guidance-lab.md)提供条件丢弃与配对噪声的实践背景。
+**先修：** [02 扩散](../chapters/_archive/02-diffusion.md)、[04 图像与视频路线](../chapters/_archive/04-image-video-roadmap.md)、[05 评价](../chapters/_archive/05-evaluation.md)、[06 视频时序反例](../chapters/06-video-temporal-lab.md)。[08 引导实验](../chapters/08-image-guidance-lab.md)提供条件丢弃与配对噪声的实践背景。
 
 **学习目标：** 画出两个系统从视频到潜变量再到生成的路径；区分视频帧索引、扩散噪声级别和播放帧率；根据具体权重核对条件输入、预测量、token 数和评价协议。
 
@@ -132,7 +132,7 @@ z_0=az_t-bv_{\mathrm{VP}},\qquad
 \epsilon=bz_t+av_{\mathrm{VP}}.
 ```
 
-取 $`a=(1+\sigma^2)^{-1/2}`$、$`b=\sigma a`$，SVD 的预条件式也满足这一还原关系。`v_prediction` 的定义随噪声级别变化；[03 章](../chapters/03-flow-matching.md)直线路径的速度目标则为数据减噪声，使用参数前先展开对应公式。
+取 $`a=(1+\sigma^2)^{-1/2}`$、$`b=\sigma a`$，SVD 的预条件式也满足这一还原关系。`v_prediction` 的定义随噪声级别变化；[03 章](../chapters/_archive/03-flow-matching.md)直线路径的速度目标则为数据减噪声，使用参数前先展开对应公式。
 
 <!-- cpu-check: video-vp-shapes -->
 ```python

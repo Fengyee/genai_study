@@ -1,4 +1,4 @@
-"""Draw the four analytic figures used by docs/chapters/00-foundations.md.
+"""Draw the four analytic figures used by docs/chapters/_archive/00-foundations.md.
 
 Every curve is a closed-form density or schedule except the Monte Carlo panel,
 which uses a fixed seed. Run from the repository root:

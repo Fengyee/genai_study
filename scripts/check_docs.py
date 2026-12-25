@@ -18,10 +18,10 @@ from urllib.parse import unquote, urlsplit
 
 REQUIRED = (
     "README.md", "CONTRIBUTING.md", "LICENSE", "docs/learning-path.md",
-    "docs/notation.md", "docs/chapters/00-foundations.md",
-    "docs/chapters/01-generative-models.md", "docs/chapters/02-diffusion.md",
-    "docs/chapters/03-flow-matching.md", "docs/chapters/04-image-video-roadmap.md",
-    "docs/chapters/05-evaluation.md", "docs/chapters/06-video-temporal-lab.md",
+    "docs/notation.md", "docs/chapters/_archive/00-foundations.md",
+    "docs/chapters/_archive/01-generative-models.md", "docs/chapters/_archive/02-diffusion.md",
+    "docs/chapters/_archive/03-flow-matching.md", "docs/chapters/_archive/04-image-video-roadmap.md",
+    "docs/chapters/_archive/05-evaluation.md", "docs/chapters/06-video-temporal-lab.md",
     "docs/chapters/07-image-flow-lab.md",
     "docs/chapters/08-image-guidance-lab.md",
     "docs/chapters/09-pretrained-image-lab.md",

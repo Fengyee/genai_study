@@ -1,6 +1,6 @@
 # ResTok 2026：从像素自回归到分层图像 token
 
-**先修：** [01 自回归分解与因果性](../chapters/01-generative-models.md)、[04 潜空间表示](../chapters/04-image-video-roadmap.md)、[05 评价](../chapters/05-evaluation.md)。[09 预训练图像实践](../chapters/09-pretrained-image-lab.md)可提供连续潜空间生成的对照背景。
+**先修：** [01 自回归分解与因果性](../chapters/_archive/01-generative-models.md)、[04 潜空间表示](../chapters/_archive/04-image-video-roadmap.md)、[05 评价](../chapters/_archive/05-evaluation.md)。[09 预训练图像实践](../chapters/09-pretrained-image-lab.md)可提供连续潜空间生成的对照背景。
 
 **学习目标：** 区分图像 tokenizer 与生成模型；解释128个离散 token 怎样通过9轮采样生成；写出分组采样的条件分解；根据原文、发布配置及评价协议判断一个性能数字支持什么结论。
 

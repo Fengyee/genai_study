@@ -1,6 +1,6 @@
 # 09 · 用固定权重完成一次预训练图像生成
 
-**先修与依赖：** [02 扩散](02-diffusion.md)、[04 潜空间与条件接口](04-image-video-roadmap.md)、[05 评价](05-evaluation.md)及[08 条件丢弃与引导](08-image-guidance-lab.md)。**学习目标：** 把噪声预测、文本条件、潜空间解码连接成完整推理流程；固定权重、软件、初始噪声和调度；解释一次生成的计算与存储成本，并完成一个控制变量的条件实验。
+**先修与依赖：** [02 扩散](_archive/02-diffusion.md)、[04 潜空间与条件接口](_archive/04-image-video-roadmap.md)、[05 评价](_archive/05-evaluation.md)及[08 条件丢弃与引导](08-image-guidance-lab.md)。**学习目标：** 把噪声预测、文本条件、潜空间解码连接成完整推理流程；固定权重、软件、初始噪声和调度；解释一次生成的计算与存储成本，并完成一个控制变量的条件实验。
 
 本章选用2022年的 **Stable Diffusion v1.4**。它提供结构清楚、来源可追溯的自然图像基线，适合把前面的小实验连接到预训练系统。更近期的图像编辑系统可接着读 [FLUX.1 Kontext](../readings/flux-kontext-2025.md)。本章覆盖CPU推理、接口核对与小规模观察；训练、微调和系统性质量评价留给后续研究。
 
@@ -254,7 +254,7 @@ for j in (951, 1):
 - [Transformers 4.57.6 CLIP实现](https://github.com/huggingface/transformers/blob/753d61104116eefc8ffc977327b441ee0c8d599f/src/transformers/models/clip/modeling_clip.py)及[固定模型的文本配置](https://huggingface.co/CompVis/stable-diffusion-v1-4/blob/133a221b8aa7292a167afc5127cb63fb5005638b/text_encoder/config.json)：文本隐藏维数与序列接口。
 - [原始许可固定版本](https://huggingface.co/spaces/CompVis/stable-diffusion-license/blob/14d42d09bffd871b1666a084fc954a50cff72ac0/license.txt)：SHA-256 `be351ebe7ac01bcdbb018639aadcfd38f136b7dc3f2a3d4d3a24db51d1b210ef`。
 
-完成本章后，把一次“图片已生成”扩展成可核对的实验说明：记录权重与许可、配置、初始噪声、调用预算、耗时与内存，然后按预先定义的观察项评价输出。接着可在[04研究路线](04-image-video-roadmap.md)中选择条件控制、求解器或评价专题，或对照Kontext阅读卡研究生成与图像编辑之间的条件接口变化。
+完成本章后，把一次“图片已生成”扩展成可核对的实验说明：记录权重与许可、配置、初始噪声、调用预算、耗时与内存，然后按预先定义的观察项评价输出。接着可在[04研究路线](_archive/04-image-video-roadmap.md)中选择条件控制、求解器或评价专题，或对照Kontext阅读卡研究生成与图像编辑之间的条件接口变化。
 
 ## 下一步：参考图条件的视频生成
 

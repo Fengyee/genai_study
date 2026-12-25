@@ -993,6 +993,6 @@ $`\bar\sigma\ll\sigma_{\mathrm{data}}`$ 时趋于 1，像无权重 ε 损失；$
 - Lin, Liu, Li, Yang, *Common Diffusion Noise Schedules and Sample Steps are Flawed*, WACV 2024，[arXiv:2305.08891](https://arxiv.org/abs/2305.08891)：§3.1–3.2，Algorithm 1，Table 1。
 - Esser et al., *Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*, ICML 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)：§2、§3.1 式 (18)–(19)、§5.3.2 式 (23)。
 - Ho, Jain, Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)；Nichol & Dhariwal, *Improved Denoising Diffusion Probabilistic Models*, ICML 2021，[arXiv:2102.09672](https://arxiv.org/abs/2102.09672)：线性与 cosine 日程的定义。
-- 延伸阅读卡：[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)（VP 旋转、有限容量例与重要性权重的可运行检查）；[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)（$`v`$ 参数化与 flow 速度、概率流 ODE 的换算）。动手入口：[二维 DDPM 实验](../chapters/02-diffusion.md)、[二维 flow 实验](../chapters/03-flow-matching.md)。
+- 延伸阅读卡：[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)（VP 旋转、有限容量例与重要性权重的可运行检查）；[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)（$`v`$ 参数化与 flow 速度、概率流 ODE 的换算）。动手入口：[二维 DDPM 实验](../chapters/_archive/02-diffusion.md)、[二维 flow 实验](../chapters/_archive/03-flow-matching.md)。
 
 上一章：[07 Flow matching 与 rectified flow](07-flow-matching.md)。下一章：[09 采样器](09-samplers.md)。

@@ -1,6 +1,6 @@
 # 潜空间实践：一张图像经过编码与解码后改变了什么？
 
-**先修：** [01章VAE与ELBO](chapters/01-generative-models.md)、[04章潜空间](chapters/04-image-video-roadmap.md#2-潜空间先压缩再生成)，以及[09章的环境与固定权重](chapters/09-pretrained-image-lab.md#5-安装准备权重并生成第一张图)。本实验复用SD1.4的VAE，在CPU上观察编码后验、潜变量缩放和图像重建。
+**先修：** [01章VAE与ELBO](chapters/_archive/01-generative-models.md)、[04章潜空间](chapters/_archive/04-image-video-roadmap.md#2-潜空间先压缩再生成)，以及[09章的环境与固定权重](chapters/09-pretrained-image-lab.md#5-安装准备权重并生成第一张图)。本实验复用SD1.4的VAE，在CPU上观察编码后验、潜变量缩放和图像重建。
 
 **完成后应能：** 追踪像素与latent的单位和形状，区分后验均值与采样，检查解码前的缩放，并用原始数组解释重建和显示处理的差别。
 
@@ -76,7 +76,7 @@ RMS为对应MSE的平方根，单位沿RGB的$`[0,1]`$坐标解释。越界比�
 \inf_z\|x-D(z)\|_2^2\leq\|x-D(E(x))\|_2^2.
 ```
 
-编码器输出是一个可行候选，是否达到最优还需研究。重建误差评价给定图像的往返；生成分布质量还涉及采样覆盖、条件遵循等问题，可对照[05章](chapters/05-evaluation.md)与[ResTok的重建/生成评价](readings/restok-image-ar-2026.md)。
+编码器输出是一个可行候选，是否达到最优还需研究。重建误差评价给定图像的往返；生成分布质量还涉及采样覆盖、条件遵循等问题，可对照[05章](chapters/_archive/05-evaluation.md)与[ResTok的重建/生成评价](readings/restok-image-ar-2026.md)。
 
 ## 5. 运行与结果
 

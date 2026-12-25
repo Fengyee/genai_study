@@ -1,6 +1,6 @@
 # MeanFlow：用两时间平均速度连接一次生成与训练导数
 
-**先修：** [03 Flow Matching](../chapters/03-flow-matching.md)的条件期望与ODE，以及[少步生成专题](consistency-endpoint-map.md)的轨迹端点。**学习目标：** 推导平均速度恒等式；核对两个时间输入的JVP切向量；解释停止目标梯度和一次采样各自计算什么。
+**先修：** [03 Flow Matching](../chapters/_archive/03-flow-matching.md)的条件期望与ODE，以及[少步生成专题](consistency-endpoint-map.md)的轨迹端点。**学习目标：** 推导平均速度恒等式；核对两个时间输入的JVP切向量；解释停止目标梯度和一次采样各自计算什么。
 
 MeanFlow（Geng等，2025）把一段轨迹的平均速度作为预测对象。本页固定首发论文与作者实现，先研究无类别引导、平方回归这一基础形式。实践使用已有CPU PyTorch进行解析检查；图像网络训练、作者FID和运行加速比均沿其原始实验范围解释。
 

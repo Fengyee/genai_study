@@ -1,6 +1,6 @@
 # 07 · 从二维点到小图像：条件 Flow Matching 实验
 
-**先修与依赖：** [03 Flow matching](03-flow-matching.md) 的直线路径与 Euler 采样、[05 评价与实验诊断](05-evaluation.md)，以及 PyTorch 卷积和广播。
+**先修与依赖：** [03 Flow matching](_archive/03-flow-matching.md) 的直线路径与 Euler 采样、[05 评价与实验诊断](_archive/05-evaluation.md)，以及 PyTorch 卷积和广播。
 
 **完成后应能：** 把二维速度回归推广到 `B,C,H,W` 图像张量；解释时间、类别和坐标怎样进入卷积网络；保存并冻结模型比较采样步数；从原始数值、形状与多样性三个角度检查生成结果。
 
@@ -64,7 +64,7 @@ x_t=(1-t)z+ty,\qquad u_t=y-z.
 v^*(x,t,c)=\mathbb E[y-z\mid x_t=x,t,c].
 ```
 
-本章同样采用零终点噪声；正最小噪声的原论文路径及零噪声端点极限的条件见 [03章](03-flow-matching.md)。程序图形处于低维几何集合，不能保证光滑可逆ODE在有限时间精确匹配它，有限步结果应直接检查。
+本章同样采用零终点噪声；正最小噪声的原论文路径及零噪声端点极限的条件见 [03章](_archive/03-flow-matching.md)。程序图形处于低维几何集合，不能保证光滑可逆ODE在有限时间精确匹配它，有限步结果应直接检查。
 
 条件 $`c`$ 可以缩小目标的不确定性，但给定 $`x_t,t,c`$ 后仍可能对应很多噪声和干净图像组合。最优 MSE 一般不为零，其不可约部分来自条件速度的方差。
 
@@ -293,11 +293,11 @@ PYCODE
 
 ## 8. 来源、核验与迁移边界
 
-- Lipman et al., *Flow Matching for Generative Modeling*, **ICLR 2023**，[论文](https://arxiv.org/abs/2210.02747)。条件与边缘速度的对应关系见 [03 章推导](03-flow-matching.md)；本章将该目标应用于独立构造的合成图像任务。
+- Lipman et al., *Flow Matching for Generative Modeling*, **ICLR 2023**，[论文](https://arxiv.org/abs/2210.02747)。条件与边缘速度的对应关系见 [03 章推导](_archive/03-flow-matching.md)；本章将该目标应用于独立构造的合成图像任务。
 - Meta 官方 flow matching [固定版本 `affine.py`](https://github.com/facebookresearch/flow_matching/blob/11568d37f8d5a080e12aa7b5305d9c35ae07d136/flow_matching/path/affine.py)：仿射路径与导数目标，沿用此前核对版本。
 - PyTorch **v2.6.0** [MSELoss 原始实现与文档](https://github.com/pytorch/pytorch/blob/v2.6.0/torch/nn/modules/loss.py)：默认 `mean` 对张量全部元素求均值。
 - Ronneberger et al., *U-Net*, **MICCAI 2015**，[论文](https://arxiv.org/abs/1505.04597)：本章网络采用的多尺度与跳连设计的结构背景。
 
-本章数据、图形和教学代码均由本项目生成，无第三方图片归属问题。真实图像涉及更复杂的表示、语义条件、数据许可、评价和计算成本；视频还涉及跨帧联合分布。转向这些问题时，请沿 [04 研究路线](04-image-video-roadmap.md) 为新任务制定验证协议。
+本章数据、图形和教学代码均由本项目生成，无第三方图片归属问题。真实图像涉及更复杂的表示、语义条件、数据许可、评价和计算成本；视频还涉及跨帧联合分布。转向这些问题时，请沿 [04 研究路线](_archive/04-image-video-roadmap.md) 为新任务制定验证协议。
 
 下一项可运行实践：[08 条件丢弃与引导](08-image-guidance-lab.md)，训练空条件分支并在固定模型上比较引导强度。

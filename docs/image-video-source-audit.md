@@ -1,6 +1,6 @@
 # 潜扩散、CFG 与 DiT：原始来源核验
 
-核验日期：2026-11-10。对应 [04 研究路线](chapters/04-image-video-roadmap.md) 的表示学习、条件引导与空间 token 三组主张。本轮对照固定论文 PDF，并重新读取 SVD/CogVideoX 的固定官方 README；后两者的论文训练细节继续列入后续核验。实验成本与质量数值在下文标明为原作者报告。
+核验日期：2026-11-10。对应 [04 研究路线](chapters/_archive/04-image-video-roadmap.md) 的表示学习、条件引导与空间 token 三组主张。本轮对照固定论文 PDF，并重新读取 SVD/CogVideoX 的固定官方 README；后两者的论文训练细节继续列入后续核验。实验成本与质量数值在下文标明为原作者报告。
 
 ## 1. 固定版本与文件身份
 

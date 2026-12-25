@@ -1,8 +1,8 @@
 # 少步生成：从积分速度场到学习轨迹端点
 
-**先修：** [02扩散](../chapters/02-diffusion.md)、[03 Flow Matching](../chapters/03-flow-matching.md)、[扩散与flow桥梁](diffusion-flow-bridge.md)中的概率流ODE、条件期望。**学习目标：** 区分数值步数、引导计算与训练目标；推导一致性端点映射；用解析Gaussian例检查边界、轨迹配对和少步误差。
+**先修：** [02扩散](../chapters/_archive/02-diffusion.md)、[03 Flow Matching](../chapters/_archive/03-flow-matching.md)、[扩散与flow桥梁](diffusion-flow-bridge.md)中的概率流ODE、条件期望。**学习目标：** 区分数值步数、引导计算与训练目标；推导一致性端点映射；用解析Gaussian例检查边界、轨迹配对和少步误差。
 
-本页连接[04研究路线](../chapters/04-image-video-roadmap.md)与[09图像](../chapters/09-pretrained-image-lab.md)、[10视频](../chapters/10-pretrained-video-lab.md)的推理预算，选取2023年原始一致性模型（Consistency Models, CM）解释一个具体机制。实践只需基础NumPy环境，执行解析公式与小数组运算；真实学生模型的训练、图像质量和硬件加速比需要另外测量。
+本页连接[04研究路线](../chapters/_archive/04-image-video-roadmap.md)与[09图像](../chapters/09-pretrained-image-lab.md)、[10视频](../chapters/10-pretrained-video-lab.md)的推理预算，选取2023年原始一致性模型（Consistency Models, CM）解释一个具体机制。实践只需基础NumPy环境，执行解析公式与小数组运算；真实学生模型的训练、图像质量和硬件加速比需要另外测量。
 
 ## 1. “减少调用”可以改变哪些对象？
 

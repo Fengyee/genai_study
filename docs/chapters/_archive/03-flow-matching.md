@@ -1,5 +1,7 @@
 # 03 · Flow matching：学习搬运分布的速度场
 
+> 第一版课程的存档。新版内容见 [全书对应章节](../../book/07-flow-matching.md)。
+
 **先修**：[生成模型](01-generative-models.md)、常微分方程、条件期望；建议先读 [DDPM](02-diffusion.md) 便于比较。
 
 **完成后应能**：写出条件插值与速度目标，解释条件回归为何学习边缘速度，区分路径、耦合、训练目标和 ODE 求解器，并训练二维模型。
@@ -38,7 +40,7 @@ x_t=[1-(1-\sigma_{\min})t]z+ty,\qquad
 \dot x_t=y-(1-\sigma_{\min})z.
 ```
 
-其终点为 $`y+\sigma_{\min}z`$，边缘分布是目标数据经过小高斯平滑的结果。本仓库使用 $`\sigma_{\min}=0`$ 的端点极限，得到上面的 $`y-z`$ 目标；条件分布在 $`t=1`$ 退化到数据点，不能把论文针对正条件方差、可逆条件映射的推导不加说明地套到该端点。训练从 $`[0,1)`$ 抽样，Euler 在最后一次更新前的时间评价网络；这不会自动证明任意离散目标的端点 ODE 正则性。核对位置与范围见 [来源审计](../source-audit.md)。
+其终点为 $`y+\sigma_{\min}z`$，边缘分布是目标数据经过小高斯平滑的结果。本仓库使用 $`\sigma_{\min}=0`$ 的端点极限，得到上面的 $`y-z`$ 目标；条件分布在 $`t=1`$ 退化到数据点，不能把论文针对正条件方差、可逆条件映射的推导不加说明地套到该端点。训练从 $`[0,1)`$ 抽样，Euler 在最后一次更新前的时间评价网络；这不会自动证明任意离散目标的端点 ODE 正则性。核对位置与范围见 [来源审计](../../source-audit.md)。
 
 
 ## 2. 条件路径很多，为什么只学一个速度场？
@@ -108,13 +110,13 @@ x^{(k+1)}=x^{(k)}+\Delta t\,v_\theta(x^{(k)},t_k),\qquad
 
 ## 5. 动手：与 DDPM 共用数据分布
 
-完成 [README](../../README.md) 的安装后，从仓库根目录首次运行以下命令。已有flow结果时先查看`metrics.json`中的`config.steps`，5000步结果可直接复用；例如使用`artifacts/first-flow`时，下文的`--checkpoint`改为`artifacts/first-flow/checkpoint.pt`。已有800步结果可保留作短训练对照，需要5000步时选择新目录，例如`artifacts/flow-5000`，并同步checkpoint路径。
+完成 [README](../../../README.md) 的安装后，从仓库根目录首次运行以下命令。已有flow结果时先查看`metrics.json`中的`config.steps`，5000步结果可直接复用；例如使用`artifacts/first-flow`时，下文的`--checkpoint`改为`artifacts/first-flow/checkpoint.pt`。已有800步结果可保留作短训练对照，需要5000步时选择新目录，例如`artifacts/flow-5000`，并同步checkpoint路径。
 
 ```bash
 python -m genai_study.experiment --method flow --steps 5000 --seed 7 --output artifacts/flow
 ```
 
-默认CPU、单线程、batch size 256、2048个生成样本，Euler采样100步。`--steps`控制训练更新次数；推荐显式使用5000次，省略时CLI默认800次。已有三seed实测中，5000次更新的目标邻域比例为92.38%–92.48%，具体成本与800步对照见[实测报告](../experiment-report.md)。监督数据是二维八高斯；每次训练独立采样源噪声和目标点。输出的损失采用坐标与batch的均值。
+默认CPU、单线程、batch size 256、2048个生成样本，Euler采样100步。`--steps`控制训练更新次数；推荐显式使用5000次，省略时CLI默认800次。已有三seed实测中，5000次更新的目标邻域比例为92.38%–92.48%，具体成本与800步对照见[实测报告](../../experiment-report.md)。监督数据是二维八高斯；每次训练独立采样源噪声和目标点。输出的损失采用坐标与batch的均值。
 
 观察损失曲线、样本散点图和 JSON 诊断，特别注意：
 
@@ -127,14 +129,14 @@ python -m genai_study.experiment --method flow --steps 5000 --seed 7 --output ar
 
 ### 可运行的求解器对照
 
-完成上面的训练后运行以下独立采样命令。若`artifacts/flow-solver`已有结果，先核对其`metrics.json`的`checkpoint.metadata.config.steps`与训练配置，再读取JSON和图；改用新的5000步checkpoint时，将`--output`也改为新目录，例如`artifacts/flow-solver-5000`。结果按所用训练预算解释；[历史800步求解器实测](../experiment-report.md#固定模型的求解器对照)另提供独立复现命令。
+完成上面的训练后运行以下独立采样命令。若`artifacts/flow-solver`已有结果，先核对其`metrics.json`的`checkpoint.metadata.config.steps`与训练配置，再读取JSON和图；改用新的5000步checkpoint时，将`--output`也改为新目录，例如`artifacts/flow-solver-5000`。结果按所用训练预算解释；[历史800步求解器实测](../../experiment-report.md#固定模型的求解器对照)另提供独立复现命令。
 
 ```bash
 python -m genai_study.solver_study --checkpoint artifacts/flow/checkpoint.pt \
   --steps 10 25 100 200 --samples 2048 --seed 123 --output artifacts/flow-solver
 ```
 
-该命令不训练，记录权重SHA、相同初始噪声、每种步数的NFE、终点诊断与相邻离散方案之间的配对RMS距离。配对距离是两个数值解的差，不是真解误差；更小的差也不保证模型更接近数据。推理checkpoint不含优化器状态，不提供严格续训。只使用自己训练的可信checkpoint，详见 [实验说明](../../examples/README.md)。
+该命令不训练，记录权重SHA、相同初始噪声、每种步数的NFE、终点诊断与相邻离散方案之间的配对RMS距离。配对距离是两个数值解的差，不是真解误差；更小的差也不保证模型更接近数据。推理checkpoint不含优化器状态，不提供严格续训。只使用自己训练的可信checkpoint，详见 [实验说明](../../../examples/README.md)。
 
 ## 6. 解析验证与练习
 
@@ -188,16 +190,16 @@ v^*(x,t)=m+\frac{2t-1}{s_t^2}(x-tm).
 
 - Lipman et al., **Flow Matching for Generative Modeling**, ICLR 2023：[论文](https://arxiv.org/abs/2210.02747)。阅读重点是边缘与条件 flow matching 目标及 Gaussian probability paths；原论文讨论比本章独立配对直线实验更一般的路径。
 - Meta 官方 `facebookresearch/flow_matching`：[固定版本 `affine.py`](https://github.com/facebookresearch/flow_matching/blob/11568d37f8d5a080e12aa7b5305d9c35ae07d136/flow_matching/path/affine.py)。2026-11-10 核对了 $`x_t=\sigma_t x_0+\alpha_t x_1`$ 与导数目标，以及 `CondOTProbPath` 的 $`\alpha_t=t,\sigma_t=1-t`$。这是后续官方软件实现，不能当作 2023 论文最初发布的代码版本。
-- Liu, Gong, Liu, **Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow**, ICLR 2023：[论文](https://arxiv.org/abs/2209.03003)。用于对照rectification与耦合更新；[Reflow解析专题](../readings/reflow-coupling.md)固定v1及后续作者代码，给出生成配对与旋转反例，神经网络reflow训练留待扩展。
+- Liu, Gong, Liu, **Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow**, ICLR 2023：[论文](https://arxiv.org/abs/2209.03003)。用于对照rectification与耦合更新；[Reflow解析专题](../../readings/reflow-coupling.md)固定v1及后续作者代码，给出生成配对与旋转反例，神经网络reflow训练留待扩展。
 
-核验范围：2026-11-10 恢复网络后，已下载并核对 `arXiv:2210.02747v2` 的公式 (5)–(15)、(20)–(23)、(26) 及相关定理条件，并补充本仓库零终点噪声与原文正终点噪声的区别。版本、PDF 哈希、页码和未覆盖范围见 [来源审计](../source-audit.md)。本次核验覆盖上述公式与条件；整篇论文的实验复现及本节其它论文的全文核验仍待开展。
+核验范围：2026-11-10 恢复网络后，已下载并核对 `arXiv:2210.02747v2` 的公式 (5)–(15)、(20)–(23)、(26) 及相关定理条件，并补充本仓库零终点噪声与原文正终点噪声的区别。版本、PDF 哈希、页码和未覆盖范围见 [来源审计](../../source-audit.md)。本次核验覆盖上述公式与条件；整篇论文的实验复现及本节其它论文的全文核验仍待开展。
 
 下一步：[05 评价与实验诊断](05-evaluation.md)，随后完成07/08图像实践与06视频反例，再进入[04研究路线](04-image-video-roadmap.md)。
 
-理论延伸：[从噪声预测到生成速度](../readings/diffusion-flow-bridge.md)沿同一高斯路径推导边缘速度，核对反向时间、概率流1/2系数、VP的v参数化与DDIM/SVD坐标；包含可直接运行的解析高斯检查。
+理论延伸：[从噪声预测到生成速度](../../readings/diffusion-flow-bridge.md)沿同一高斯路径推导边缘速度，核对反向时间、概率流1/2系数、VP的v参数化与DDIM/SVD坐标；包含可直接运行的解析高斯检查。
 
-先沿[Reflow与端点耦合](../readings/reflow-coupling.md)把本章独立Gaussian速度积分到端点，再用生成配对构造第二场；90°旋转例核对恒速轨迹、数值精确性与二次OT成本。
+先沿[Reflow与端点耦合](../../readings/reflow-coupling.md)把本章独立Gaussian速度积分到端点，再用生成配对构造第二场；90°旋转例核对恒速轨迹、数值精确性与二次OT成本。
 
-理解速度场积分后，可沿[少步生成专题](../readings/consistency-endpoint-map.md)学习轨迹端点映射。解析Gaussian例固定起始边缘与终点，比较不同次数的局部速度求值和一次精确端点求值，再连接原始一致性模型的训练目标。
+理解速度场积分后，可沿[少步生成专题](../../readings/consistency-endpoint-map.md)学习轨迹端点映射。解析Gaussian例固定起始边缘与终点，比较不同次数的局部速度求值和一次精确端点求值，再连接原始一致性模型的训练目标。
 
-进一步阅读[MeanFlow两时间平均速度](../readings/meanflow-average-velocity.md)：从一段轨迹的位移推导平均速度恒等式，核对JVP方向与停止目标梯度，再用已知Gaussian场检验一次采样。该卡采用数据到噪声时间，先按其局部符号换算方向。
+进一步阅读[MeanFlow两时间平均速度](../../readings/meanflow-average-velocity.md)：从一段轨迹的位移推导平均速度恒等式，核对JVP方向与停止目标梯度，再用已知Gaussian场检验一次采样。该卡采用数据到噪声时间，先按其局部符号换算方向。

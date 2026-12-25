@@ -1,6 +1,6 @@
 # 从空间网格到Transformer：patch、位置与预测输出
 
-**先修：** [07卷积图像生成](../chapters/07-image-flow-lab.md)、[04潜空间与DiT](../chapters/04-image-video-roadmap.md)、[条件注意力](conditioning-attention.md)的Q/K/V与矩阵形状。**学习目标：** 写清空间patch的排列与投影；解释位置编码如何把内容绑定到网格；将预测token还原为带通道的空间场。
+**先修：** [07卷积图像生成](../chapters/07-image-flow-lab.md)、[04潜空间与DiT](../chapters/_archive/04-image-video-roadmap.md)、[条件注意力](conditioning-attention.md)的Q/K/V与矩阵形状。**学习目标：** 写清空间patch的排列与投影；解释位置编码如何把内容绑定到网格；将预测token还原为带通道的空间场。
 
 07章通过卷积和坐标通道处理图像位置，DiT则把潜网格转成token序列。本页用一个基础CPU块贯通这条结构链。范围是非重叠空间patch、二维位置的教学原型和固定DiT接口；视频token计数沿用[Wan](wan-video-2025.md)与[CogVideoX](video-training-svd-cogvideox.md)，本文无需训练或下载模型权重。这里的token是连续patch向量或特征；[ResTok](restok-image-ar-2026.md)生成器预测的token则定义为离散词表索引。
 

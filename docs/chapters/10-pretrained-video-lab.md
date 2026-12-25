@@ -1,6 +1,6 @@
 # 10 · 固定SVD：图像到视频的CPU运行与失败分析
 
-**先修与依赖：** [04潜空间与视频路线](04-image-video-roadmap.md)、[06视频时序诊断](06-video-temporal-lab.md)、[09预训练图像实践](09-pretrained-image-lab.md)，以及[SVD训练与条件接口阅读卡](../readings/video-training-svd-cogvideox.md)。**学习目标：** 运行图像条件视频生成（image-to-video，I2V）；追踪参考图、视频潜变量和时间条件；分别固定视频噪声与参考图增强随机性；记录完整帧序列、实际调用量、成本及运动观察。
+**先修与依赖：** [04潜空间与视频路线](_archive/04-image-video-roadmap.md)、[06视频时序诊断](06-video-temporal-lab.md)、[09预训练图像实践](09-pretrained-image-lab.md)，以及[SVD训练与条件接口阅读卡](../readings/video-training-svd-cogvideox.md)。**学习目标：** 运行图像条件视频生成（image-to-video，I2V）；追踪参考图、视频潜变量和时间条件；分别固定视频噪声与参考图增强随机性；记录完整帧序列、实际调用量、成本及运动观察。
 
 本章选择原作者2023年发布的 **Stable Video Diffusion（SVD）14帧模型**，以CPU float32、144×256输出连接前面的自然图像实践与视频时序评价。完整实验保持14帧、25步，空间分辨率缩至模型发布配置576×1024的四分之一宽高。4帧/2步用于先检查接口和资源，低分辨率下的具体结果需要结合本章条件解读。
 
@@ -74,7 +74,7 @@ a_\sigma=(1+\sigma^2)^{-1/2},\quad b_\sigma=\sigma a_\sigma.
 v_{\mathrm{VP}}=a_\sigma\epsilon-b_\sigma z_0.
 ```
 
-这与[03章](03-flow-matching.md)直线路径中“数据减初始噪声”的flow速度有不同定义。固定SVD去噪器将网络输出$`v_\theta`$还原为干净样本预测：
+这与[03章](_archive/03-flow-matching.md)直线路径中“数据减初始噪声”的flow速度有不同定义。固定SVD去噪器将网络输出$`v_\theta`$还原为干净样本预测：
 
 ```math
 D_\theta(z_\sigma;\sigma,c)

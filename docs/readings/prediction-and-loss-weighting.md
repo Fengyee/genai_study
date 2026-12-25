@@ -1,6 +1,6 @@
 # 预测目标与损失权重：从VP旋转读懂训练目标
 
-**先修：** [02扩散](../chapters/02-diffusion.md)的噪声MSE、[扩散与流的理论衔接](diffusion-flow-bridge.md)的VP换算，以及条件期望与加权最小二乘。**学习目标：** 推导clean、noise与VP预测误差的比例；为同一目标换算损失权重；解释时间采样、模型容量与端点对训练目标的影响。
+**先修：** [02扩散](../chapters/_archive/02-diffusion.md)的噪声MSE、[扩散与流的理论衔接](diffusion-flow-bridge.md)的VP换算，以及条件期望与加权最小二乘。**学习目标：** 推导clean、noise与VP预测误差的比例；为同一目标换算损失权重；解释时间采样、模型容量与端点对训练目标的影响。
 
 这是一个可选专题。范围限定为归一化的方差保持（variance-preserving，VP）路径，使用一个CPU解析块检查代数和梯度，无需训练、权重下载或数据集。阅读后可以沿[视频训练设计卡](video-training-svd-cogvideox.md)中的CogVideoX接口核对预测目标。
 

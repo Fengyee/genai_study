@@ -1,5 +1,7 @@
 # 05 · 评价生成模型：从可运行结果到可信结论
 
+> 第一版课程的存档。新版内容见 [全书对应章节](../../book/14-evaluation.md)。
+
 **先修**：[01 生成模型](01-generative-models.md)，完成 [02 DDPM](02-diffusion.md) 或 [03 Flow matching](03-flow-matching.md) 的 CPU 实验；均值、协方差与基本统计推断。
 
 **完成后应能**：辨别运行成功与分布拟合，设计使指标暴露盲点的反例，解释 FID/FVD、KID、IS 与特征空间 precision/recall 的假设，并写出有对照、版本、成本和不确定性范围的研究计划。
@@ -21,7 +23,7 @@
 
 ## 2. 本仓库的真实反例：覆盖 8 个模式仍然欠拟合
 
-以下是已保存的**实际测量**，CPU、Python 3.12.14、PyTorch 2.6.0+cpu、seed 7、800 次训练更新、100 次采样网络调用、2048 个生成点；完整配置见 [DDPM JSON](../../records/measurements/ddpm-800-seed7.json) 与 [flow JSON](../../records/measurements/flow-800-seed7.json)。这些记录用于同一固定 seed 下的教学诊断；方法总体性能的比较需要另行设计评价。
+以下是已保存的**实际测量**，CPU、Python 3.12.14、PyTorch 2.6.0+cpu、seed 7、800 次训练更新、100 次采样网络调用、2048 个生成点；完整配置见 [DDPM JSON](../../../records/measurements/ddpm-800-seed7.json) 与 [flow JSON](../../../records/measurements/flow-800-seed7.json)。这些记录用于同一固定 seed 下的教学诊断；方法总体性能的比较需要另行设计评价。
 
 | 样本来源 | 达到 1% 阈值的模式数 | 模式中心半径 $`3\sigma`$ 内比例 | 到最近模式中心的平均距离 |
 | --- | ---: | ---: | ---: |
@@ -96,7 +98,7 @@ Fréchet Inception Distance（FID）先用固定 Inception 特征提取器 $`\ph
 
 ### 有限样本与实现协议
 
-1. 均值和协方差是估计量；均值差平方与矩阵平方根等非线性运算会带来有限样本偏差。固定真实参考集时，生成侧的偏差仍依赖模型；统一生成样本数控制了样本量，模型间偏差差异仍可能改变排序。具体推导与原论文案例见 [评价来源核验](../evaluation-source-audit.md)。
+1. 均值和协方差是估计量；均值差平方与矩阵平方根等非线性运算会带来有限样本偏差。固定真实参考集时，生成侧的偏差仍依赖模型；统一生成样本数控制了样本量，模型间偏差差异仍可能改变排序。具体推导与原论文案例见 [评价来源核验](../../evaluation-source-audit.md)。
 2. 样本量影响估计稳定性；当样本数小于特征维度时，经验协方差至多有 $`n-1`$ 秩。正则化可能帮助数值计算，但会改变具体估计过程，必须记录。
 3. Resize、插值核、抗锯齿、图像范围、裁剪、压缩、特征层和权重都属于协议的一部分。分别记录数据集准备与两侧特征提取前的缩放，以及库版本、函数和显式参数；复用参考统计时核对生成侧管线。下采样中的预滤波影响混叠，论文的库比较结论应对应其测试版本。
 4. 真实参考集的 split、内容和样本数也必须相同。对另一参考数据集得到的更低数值不能被解释成在同一任务上的提升。
@@ -212,13 +214,13 @@ PY
 
 解析输出应为 `IS: 3.0; signed MMD² estimate: -3.5`，枚举期望为 `0.000`，裁剪后的期望为 `0.875`。两组独立抽样仍可能恰好观测到相同的 `[0, 1]`；无偏性约束的是所有可能观测的期望。代码既展示负估计，也用完整枚举核对了其期望。
 
-上述定义、原论文公式页码与独立推导见 [IS / precision-recall / KID / FVD 来源核验](../evaluation-metrics-audit.md)。
+上述定义、原论文公式页码与独立推导见 [IS / precision-recall / KID / FVD 来源核验](../../evaluation-metrics-audit.md)。
 
 ## 5. 视频：FVD 的表示与任务协议
 
 Fréchet Video Distance（FVD）将平方高斯特征距离用于视频表示。原论文比较 Kinetics-400/600 预训练的 RGB I3D 视频网络和不同特征层，后续实验选用 Kinetics-400 的 logits；网络共同处理一段视频的空间与时间信息。
 
-使用时记录特征权重/层、输入布局与范围、空间预处理、帧数、帧采样策略、fps、时长和参考视频来源。原论文 BAIR 人评使用 2 帧上下文加 14 帧生成结果、256 条参考视频；KTH 实验采用 10 帧上下文加 10 帧生成结果。这些是具体任务协议，FVD 的定义允许其他视频长度。改变 fps 会改变动作速度的含义；短片段只覆盖对应时间范围内的一致性。跨实现比较还需核对特征和完整输入管线，详见 [FVD 来源与协议](../evaluation-metrics-audit.md)。
+使用时记录特征权重/层、输入布局与范围、空间预处理、帧数、帧采样策略、fps、时长和参考视频来源。原论文 BAIR 人评使用 2 帧上下文加 14 帧生成结果、256 条参考视频；KTH 实验采用 10 帧上下文加 10 帧生成结果。这些是具体任务协议，FVD 的定义允许其他视频长度。改变 fps 会改变动作速度的含义；短片段只覆盖对应时间范围内的一致性。跨实现比较还需核对特征和完整输入管线，详见 [FVD 来源与协议](../../evaluation-metrics-audit.md)。
 
 FVD 将每段视频压缩为特征，再比较一、二阶统计。物体持久性、碰撞守恒、事件先后和条件遵循需要针对性测试，例如：物体遮挡后再出现时是否保留身份，容器倒水时液体是否保持合理状态变化。结合这些事件检查，才能说明分数变化对应了哪些任务能力。
 
@@ -318,7 +320,7 @@ print(f"Prompt/row standard-deviation ratio: {sd_ratio:.1f}")
 
 ### C. 一个图像生成的受控研究计划
 
-在 [04 章](04-image-video-roadmap.md) 的预训练模型上研究 CFG 系数是否提高属性遵循。填入 [论文阅读与实验模板](../reading-paper-template.md)，在开始前声明 30 个条件、每条件 4 个采样 seed、3 个引导系数的试运行设计。
+在 [04 章](04-image-video-roadmap.md) 的预训练模型上研究 CFG 系数是否提高属性遵循。填入 [论文阅读与实验模板](../../reading-paper-template.md)，在开始前声明 30 个条件、每条件 4 个采样 seed、3 个引导系数的试运行设计。
 
 **参考答案要点**：固定权重/代码 revision、采样器、分辨率、NFE 与条件编码方式；三个系数采用相同条件与可复用初始噪声；先测一条样本成本，再决定是否执行完整 360 张。主指标采用预定义属性判定，辅指标包括伪影、类内多样性与成本。采用按提示配对的比较和提示簇不确定性分析；结论适用于本次固定模型与指定条件集合。30×4×3 为本题提出的设计规模，实际评测尚待执行。
 
@@ -340,6 +342,6 @@ print(f"Prompt/row standard-deviation ratio: {sd_ratio:.1f}")
 | 预处理敏感性 | Parmar, Zhang, Zhu, [On Aliased Resizing and Surprising Subtleties in GAN Evaluation](https://arxiv.org/abs/2104.11222v3) | CVPR 2022；v3，2022-01-21；§3.1–3.3、Tables 1–2、§6.3 |
 | KID | Bińkowski et al., [Demystifying MMD GANs](https://arxiv.org/abs/1801.01401v5) | ICLR 2018；v5，2021-01-14；第 4 页 Eq. (4)、第 8 页 KID |
 
-已对照 Heusel、Chong/Forsyth、Parmar 三篇固定版本原文，核验 FID 定义、有限样本偏差和预处理协议；PDF SHA-256、页码、假设及独立数学检查见 [评价来源核验](../evaluation-source-audit.md)。IS、precision/recall、KID 与 FVD 的定义、条件及输入协议见 [第二组评价核验](../evaluation-metrics-audit.md)。toy 数值引用仓库内实测 JSON；本章 NumPy 示例验证解析性质，论文中的生成模型实验尚待复现。
+已对照 Heusel、Chong/Forsyth、Parmar 三篇固定版本原文，核验 FID 定义、有限样本偏差和预处理协议；PDF SHA-256、页码、假设及独立数学检查见 [评价来源核验](../../evaluation-source-audit.md)。IS、precision/recall、KID 与 FVD 的定义、条件及输入协议见 [第二组评价核验](../../evaluation-metrics-audit.md)。toy 数值引用仓库内实测 JSON；本章 NumPy 示例验证解析性质，论文中的生成模型实验尚待复现。
 
-进一步实践：[DDPM解析预测器对照](../ddpm-oracle-report.md)固定已知最优噪声函数，检查有限步采样的方差及邻域率。用最近中心径向二阶矩与目标样本参照，补充coverage和邻域率对分量内部多样性的检查。
+进一步实践：[DDPM解析预测器对照](../../ddpm-oracle-report.md)固定已知最优噪声函数，检查有限步采样的方差及邻域率。用最近中心径向二阶矩与目标样本参照，补充coverage和邻域率对分量内部多样性的检查。

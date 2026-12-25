@@ -1,6 +1,6 @@
 # LTX-2 2026：音画联合生成、条件分解与采样调用
 
-**先修：** [01 概率分解](../chapters/01-generative-models.md)、[03 Flow Matching](../chapters/03-flow-matching.md)、[06 视频时序反例](../chapters/06-video-temporal-lab.md)和[08 条件引导](../chapters/08-image-guidance-lab.md)。[Wan阅读卡](wan-video-2025.md)提供视频latent与条件接口背景。
+**先修：** [01 概率分解](../chapters/_archive/01-generative-models.md)、[03 Flow Matching](../chapters/_archive/03-flow-matching.md)、[06 视频时序反例](../chapters/06-video-temporal-lab.md)和[08 条件引导](../chapters/08-image-guidance-lab.md)。[Wan阅读卡](wan-video-2025.md)提供视频latent与条件接口背景。
 
 **学习目标：** 解释音画双流如何交换信息；把噪声时间、视频帧率、音频采样率放在正确坐标下；区分联合分布、链式条件分解和独立生成；核对论文引导公式与具体采样入口的调用数。
 

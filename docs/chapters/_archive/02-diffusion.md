@@ -1,5 +1,7 @@
 # 02 · 扩散模型：从高斯后验到可运行的 DDPM
 
+> 第一版课程的存档。新版内容见 [全书对应章节](../../book/05-ddpm.md)。
+
 **先修**：[生成模型与训练目标](01-generative-models.md)、高斯条件分布、PyTorch 张量广播。
 
 **完成后应能**：推导正向边缘与反向后验，解释噪声预测目标，独立检查实现的时间索引，并在 CPU 上训练二维扩散模型。
@@ -89,7 +91,7 @@ $`t=1`$ 时该后验退化为已知的 $`x_0`$：均值 $`x_0`$、方差 0，应
 
 本仓库使用固定 $`\tilde\beta_t`$ 采样：$`x_{t-1}=\mu_\theta+\sqrt{\tilde\beta_t}z`$，其中每一步的 $`z`$ 独立；最后一步不加随机噪声。真实图像实现可能使用其他固定方差、学习方差或裁剪 $`\hat x_0`$。这些选择有各自的假设，不能把某一选择当成 DDPM 唯一形式。
 
-将最优条件均值用于采样后，真实反向协方差还包含干净数据的不确定性。由全协方差公式，若$`c_t=\sqrt{\bar\alpha_{t-1}}\beta_t/(1-\bar\alpha_t)`$，则$`\mathop{\mathrm{Cov}}\nolimits(X_{t-1}\mid X_t)=\tilde\beta_tI+c_t^2\mathop{\mathrm{Cov}}\nolimits(X_0\mid X_t)`$。固定$`\tilde\beta_t`$省去了第二项；[无需训练的解析对照](../ddpm-oracle-report.md)用标准正态与八高斯直接检查这一影响。
+将最优条件均值用于采样后，真实反向协方差还包含干净数据的不确定性。由全协方差公式，若$`c_t=\sqrt{\bar\alpha_{t-1}}\beta_t/(1-\bar\alpha_t)`$，则$`\mathop{\mathrm{Cov}}\nolimits(X_{t-1}\mid X_t)=\tilde\beta_tI+c_t^2\mathop{\mathrm{Cov}}\nolimits(X_0\mid X_t)`$。固定$`\tilde\beta_t`$省去了第二项；[无需训练的解析对照](../../ddpm-oracle-report.md)用标准正态与八高斯直接检查这一影响。
 
 ## 4. 为什么是噪声均方误差
 
@@ -120,17 +122,17 @@ t\sim\mathop{\mathrm{Uniform}}\nolimits\{1,\ldots,T\}.
 
 这解释噪声预测与 score 的联系，但有限训练、模型容量与离散采样误差仍然存在。
 
-换成clean或VP预测时，MSE的时间权重也随预测坐标变化。[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)推导三种误差的比例，用有限容量例和CPU梯度检查说明如何保留指定目标，并连接时间采样分布。
+换成clean或VP预测时，MSE的时间权重也随预测坐标变化。[预测目标与损失权重](../../readings/prediction-and-loss-weighting.md)推导三种误差的比例，用有限容量例和CPU梯度检查说明如何保留指定目标，并连接时间采样分布。
 
 ## 5. 动手：二维八高斯
 
-先完成 [README](../../README.md) 的依赖安装。若已有`artifacts/first-ddpm`或`artifacts/ddpm`，先查看`metrics.json`中的`config.steps`：5000步结果可直接复用；800步结果用于短训练对照，需要5000步时选择新目录，例如`artifacts/ddpm-5000`。首次运行时在仓库根目录执行：
+先完成 [README](../../../README.md) 的依赖安装。若已有`artifacts/first-ddpm`或`artifacts/ddpm`，先查看`metrics.json`中的`config.steps`：5000步结果可直接复用；800步结果用于短训练对照，需要5000步时选择新目录，例如`artifacts/ddpm-5000`。首次运行时在仓库根目录执行：
 
 ```bash
 python -m genai_study.experiment --method ddpm --steps 5000 --seed 7 --output artifacts/ddpm
 ```
 
-默认CPU、单线程、batch size 256、生成2048个样本。`--steps`控制训练更新次数；推荐显式使用5000次，省略时CLI默认800次。已有三seed实测中，5000次更新的目标邻域比例为91.89%–93.51%，具体成本与800步对照见[实测报告](../experiment-report.md)。默认扩散/采样预算$`T=100`$，$`\beta_t`$线性从$`10^{-4}`$到$`0.1`$；终点$`\bar\alpha_T`$约$`0.0056`$。这张较强的噪声表用于缩短二维CPU教学实验；图像任务需另选配置，且这里仍存在终点分布差异。
+默认CPU、单线程、batch size 256、生成2048个样本。`--steps`控制训练更新次数；推荐显式使用5000次，省略时CLI默认800次。已有三seed实测中，5000次更新的目标邻域比例为91.89%–93.51%，具体成本与800步对照见[实测报告](../../experiment-report.md)。默认扩散/采样预算$`T=100`$，$`\beta_t`$线性从$`10^{-4}`$到$`0.1`$；终点$`\bar\alpha_T`$约$`0.0056`$。这张较强的噪声表用于缩短二维CPU教学实验；图像任务需另选配置，且这里仍存在终点分布差异。
 
 实现中的 Python 索引 $`k=0,\ldots,T-1`$ 对应本文 $`t=k+1`$。`alpha_bar_prev[0] = 1`，所以索引 0 的后验方差应严格为 0。注意数组索引 0 已是第一次加噪，不能误当作干净数据的 $`t=0`$。
 
@@ -181,8 +183,8 @@ python -m genai_study.experiment --method ddpm --steps 5000 --seed 7 --output ar
 - 原作者实现 `hojonathanho/diffusion`：[固定版本 `diffusion_utils.py`](https://github.com/hojonathanho/diffusion/blob/1e0dceb3b3495bbe19116a5e1b3596cd0706c543/diffusion_tf/diffusion_utils.py)。2026-11-10 核对了前向边缘、posterior variance、后验均值系数及噪声到 $`x_0`$ 的转换。该实现用零基数组索引，且可选择裁剪重建；本仓库二维实验不裁剪。
 - Song et al., **Score-Based Generative Modeling through Stochastic Differential Equations**, ICLR 2021：[论文](https://arxiv.org/abs/2011.13456)。作为后续阅读理解 score、反向 SDE 与 probability-flow ODE；本章未实现这些连续时间采样器。
 
-核验边界：2026-11-10 恢复网络后，已下载并逐项核对 `arXiv:2006.11239v2` 中与本章直接相关的正向过程、后验、噪声参数化、训练目标、末步采样和图像 decoder 定义。版本、PDF 哈希、公式号、页码及核对范围见 [来源审计](../source-audit.md)。核验范围为上述公式和实现。后续[理论衔接专题](../readings/diffusion-flow-bridge.md)另固定Score-SDE v2，核对反向SDE、概率流ODE及对应作者源码。
+核验边界：2026-11-10 恢复网络后，已下载并逐项核对 `arXiv:2006.11239v2` 中与本章直接相关的正向过程、后验、噪声参数化、训练目标、末步采样和图像 decoder 定义。版本、PDF 哈希、公式号、页码及核对范围见 [来源审计](../../source-audit.md)。核验范围为上述公式和实现。后续[理论衔接专题](../../readings/diffusion-flow-bridge.md)另固定Score-SDE v2，核对反向SDE、概率流ODE及对应作者源码。
 
 下一步：[03 · Flow matching](03-flow-matching.md)，比较同一目标分布上的另一种训练路径。
 
-完成02/03后可选读[噪声预测、score与概率流的统一推导](../readings/diffusion-flow-bridge.md)，把本章的条件最优噪声预测器转换为去噪器与边缘速度。
+完成02/03后可选读[噪声预测、score与概率流的统一推导](../../readings/diffusion-flow-bridge.md)，把本章的条件最优噪声预测器转换为去噪器与边缘速度。

@@ -1,5 +1,7 @@
 # 01 · 生成模型的共同问题
 
+> 第一版课程的存档。新版内容见 [全书对应章节](../../book/02-likelihood-models.md)。
+
 **先修与依赖：** [00 概率与噪声](00-foundations.md)，梯度优化。**目标：** 把常见模型放进同一个“分布、训练、采样、评价”框架；推导 ELBO；解释为什么某个训练目标不能直接代表全部生成质量。
 
 ## 1. 先问四个问题
@@ -230,8 +232,8 @@ $`p_X(x)=p_Z(x/2)/2`$，即 $`\mathcal N(0,4)`$。遗漏 $`1/2`$ 后密度积分
 - Ho et al., *Denoising Diffusion Probabilistic Models*, **NeurIPS 2020**，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)：去噪训练与生成过程。
 - Lipman et al., *Flow Matching for Generative Modeling*, **ICLR 2023**，[arXiv:2210.02747](https://arxiv.org/abs/2210.02747)：概率路径与条件 flow matching。
 
-2026-11-10 已按固定版本核对 PixelRNN、VAE、GAN、Real NVP 和 Neural ODE 的指定公式和条件，PDF 哈希、页码、独立解析检查及 Neural ODE v6 的实验修订说明见 [01 章来源审计](../generative-source-audit.md)。正式发表年份与所读 arXiv 修订日期分别记录；本轮验证范围为数学主张和教学例子。
+2026-11-10 已按固定版本核对 PixelRNN、VAE、GAN、Real NVP 和 Neural ODE 的指定公式和条件，PDF 哈希、页码、独立解析检查及 Neural ODE v6 的实验修订说明见 [01 章来源审计](../../generative-source-audit.md)。正式发表年份与所读 arXiv 修订日期分别记录；本轮验证范围为数学主张和教学例子。
 
 下一步：[02 扩散](02-diffusion.md)，再读 [03 Flow matching](03-flow-matching.md)。
 
-完成潜空间与评价基础后，可读 [ResTok 2026专题](../readings/restok-image-ar-2026.md)：把逐像素因果分解扩展到学习到的离散token，检验分组采样的归一化、条件独立及调用预算。
+完成潜空间与评价基础后，可读 [ResTok 2026专题](../../readings/restok-image-ar-2026.md)：把逐像素因果分解扩展到学习到的离散token，检验分组采样的归一化、条件独立及调用预算。

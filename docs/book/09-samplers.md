@@ -359,7 +359,7 @@ x_u+(u-s)\,v_\theta=(1-u)\,x_\theta+u\,\epsilon_\theta+(u-s)(x_\theta-\epsilon_\
 
 **手算核对。** 取 $`u=0.8\to s=0.4`$，$`x_\theta=1`$、$`\epsilon_\theta=0.5`$。当前状态 $`0.2\times1+0.8\times0.5=0.6`$，速度 $`v_\theta=0.5`$。Euler 得 $`0.6+0.4\times0.5=0.8`$；重新合成得 $`0.6\times1+0.4\times0.5=0.8`$。纯噪声起点 $`u=1`$ 处 $`\alpha=0`$，除以 $`\alpha`$ 的 $`(\bar\sigma,\bar x)`$ 写法失效，速度写法照常可用。
 
-所以 rectified flow 模型“在时间上做 Euler”与“做 DDIM”是一回事；[二维 flow 实验](../chapters/03-flow-matching.md)和[图像 flow 实验](../chapters/07-image-flow-lab.md)里的 Euler 采样器就是这个更新，那里的步数对比实验可以直接用本章的误差阶来解读。不同模型族的差别在路径（$`\alpha,\sigma`$ 怎么随时间变）和网格（时间节点放在哪），更新式本身相同。
+所以 rectified flow 模型“在时间上做 Euler”与“做 DDIM”是一回事；[二维 flow 实验](../chapters/_archive/03-flow-matching.md)和[图像 flow 实验](../chapters/07-image-flow-lab.md)里的 Euler 采样器就是这个更新，那里的步数对比实验可以直接用本章的误差阶来解读。不同模型族的差别在路径（$`\alpha,\sigma`$ 怎么随时间变）和网格（时间节点放在哪），更新式本身相同。
 
 **推导起点：** $`x_s=\alpha_sx_\theta+\sigma_s\epsilon_\theta`$，两边除以 $`\alpha_s`$；以及 $`\tfrac{dx}{du}=fx+\tfrac{g^2}{2\sigma}\epsilon_\theta`$，对 $`x/\alpha`$ 和 $`\sigma/\alpha`$ 求导；线性路径上把 $`x_u=(1-u)x_\theta+u\epsilon_\theta`$ 代入 $`x_u+(u-s)v_\theta`$。
 

@@ -777,6 +777,6 @@ DDPM 把生成建成一条反向马尔可夫链，去逆转一条固定的加噪
 - Ho, Jain & Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS 2020，[arXiv:2006.11239](https://arxiv.org/abs/2006.11239)。
 - Nichol & Dhariwal, *Improved Denoising Diffusion Probabilistic Models*, ICML 2021，[arXiv:2102.09672](https://arxiv.org/abs/2102.09672)。
 - 图由 `scripts/figures/book05_analytic.py`（闭式曲线与固定种子的正向散点）和 `scripts/figures/book05_toy.py`（二维训练、采样与 ELBO 各项，约 6 秒）生成，均从仓库根目录运行。§7.2、§7.3 的数字来自后者的输出；§6.4、§8.1 的权重与方差比由前者按闭式算出。
-- 动手入口：[旧 02 章 §5 二维八高斯实验](../chapters/02-diffusion.md)、[CPU 实测报告](../experiment-report.md)、[DDPM 解析对照](../ddpm-oracle-report.md)。延伸阅读：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)、[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)。
+- 动手入口：[旧 02 章 §5 二维八高斯实验](../chapters/_archive/02-diffusion.md)、[CPU 实测报告](../experiment-report.md)、[DDPM 解析对照](../ddpm-oracle-report.md)。延伸阅读：[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)、[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)。
 
 下一章：[06 · SDE 统一视角与概率流 ODE](06-sde-probability-flow.md)。

@@ -393,7 +393,7 @@ with torch.no_grad():
         x = x + v_theta(x, torch.full((2048,), k / 100)) / 100
 ```
 
-单线程 CPU 上约 3 秒。这次运行（`scripts/figures/book07_snippets.py`）结束时损失为 1.79，90.9% 的样本落在某个模式中心的 $`3\sigma`$ 半径内，八个模式都被覆盖；真实数据的这一比例是 98.9%。完整的实验流程、指标定义和多种子结果见[实践章节](../chapters/03-flow-matching.md)与[实测报告](../experiment-report.md)。
+单线程 CPU 上约 3 秒。这次运行（`scripts/figures/book07_snippets.py`）结束时损失为 1.79，90.9% 的样本落在某个模式中心的 $`3\sigma`$ 半径内，八个模式都被覆盖；真实数据的这一比例是 98.9%。完整的实验流程、指标定义和多种子结果见[实践章节](../chapters/_archive/03-flow-matching.md)与[实测报告](../experiment-report.md)。
 
 两个容易写错的地方：路径写成 $`(1-t)x+t\epsilon`$ 而目标仍是 $`x-\epsilon`$，符号就反了（练习 2）；采样循环忘记除以步数，每步位移就大了 100 倍。
 
@@ -1033,6 +1033,6 @@ Flow matching 直接规定从噪声到数据的条件路径（最简单是直线
 - Esser et al., *Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*（SD3）, ICML 2024，[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)：§6.3 的术语用法。
 - Song et al., *Score-Based Generative Modeling through Stochastic Differential Equations*, ICLR 2021，[arXiv:2011.13456](https://arxiv.org/abs/2011.13456)：概率流 ODE（06 章）。
 
-图与数字：`scripts/figures/book07_analytic.py`（解析图，固定 NumPy 种子）、`scripts/figures/book07_reflow_ot.py`（三个二维模型的训练与 §6、§7 的表，单线程 CPU 约 70 秒）、`scripts/figures/book07_snippets.py`（正文代码块及其引用的数字）。二维实验的完整流程见[实践章节](../chapters/03-flow-matching.md)；reflow 的解析例见[阅读卡](../readings/reflow-coupling.md)。
+图与数字：`scripts/figures/book07_analytic.py`（解析图，固定 NumPy 种子）、`scripts/figures/book07_reflow_ot.py`（三个二维模型的训练与 §6、§7 的表，单线程 CPU 约 70 秒）、`scripts/figures/book07_snippets.py`（正文代码块及其引用的数字）。二维实验的完整流程见[实践章节](../chapters/_archive/03-flow-matching.md)；reflow 的解析例见[阅读卡](../readings/reflow-coupling.md)。
 
 上一章：[06 SDE 统一视角与概率流 ODE](06-sde-probability-flow.md)。下一章：[08 参数化、噪声日程与损失加权](08-parameterization-weighting.md)。

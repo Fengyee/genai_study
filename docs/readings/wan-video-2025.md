@@ -1,6 +1,6 @@
 # 2025 阅读卡 · Wan：从视频压缩到条件生成
 
-**先修**：[03 Flow Matching](../chapters/03-flow-matching.md)、[04 图像与视频研究路线](../chapters/04-image-video-roadmap.md)、[05 评价](../chapters/05-evaluation.md)。
+**先修**：[03 Flow Matching](../chapters/_archive/03-flow-matching.md)、[04 图像与视频研究路线](../chapters/_archive/04-image-video-roadmap.md)、[05 评价](../chapters/_archive/05-evaluation.md)。
 
 **目标**：读懂一个公开视频生成系统如何组合表示、速度场、条件接口和评价；把论文主张转成可证伪的研究问题。
 

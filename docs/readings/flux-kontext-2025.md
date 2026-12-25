@@ -1,6 +1,6 @@
 # 2025 阅读卡 · FLUX.1 Kontext：从类别条件走向图像编辑
 
-**先修**：[07 CPU 图像生成](../chapters/07-image-flow-lab.md)、[08 条件丢弃与引导](../chapters/08-image-guidance-lab.md)、[04 图像与视频研究路线](../chapters/04-image-video-roadmap.md)中的潜空间表示；需要能推导直线路径的速度、解释 classifier-free guidance（CFG）的两分支计算。
+**先修**：[07 CPU 图像生成](../chapters/07-image-flow-lab.md)、[08 条件丢弃与引导](../chapters/08-image-guidance-lab.md)、[04 图像与视频研究路线](../chapters/_archive/04-image-video-roadmap.md)中的潜空间表示；需要能推导直线路径的速度、解释 classifier-free guidance（CFG）的两分支计算。
 
 **目标**：说明参考图像如何进入生成器；将论文的时间与速度约定转换到本仓库；从固定源码判断 guidance 参数和网络调用次数；为多轮编辑设计可检验的评价。
 
