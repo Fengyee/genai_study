@@ -1,4 +1,4 @@
-"""Attention as learned kernel interpolation (docs/book/23-native-3d-4d.md, section 2).
+"""Attention as learned kernel interpolation (docs/book/23-native-3d-4d.md, section 3).
 
 One 2-D shape (disc plus thin bar), target = signed distance clipped to +-0.15 on [-1,1]^2.
 Decoder f(x) = sum_i softmax_i(q(x) . k_i) m_i with q(x) = (x, y, |x|^2, 1).
@@ -110,7 +110,8 @@ def main():
     for kind, col, mk in (("grid", "#da6a18", "s--"), ("learned", "#1f5f99", "o-")):
         d = np.array(curves[kind])
         ax[3].loglog(d[:, 1], d[:, 2], mk, color=col, label="fixed anchors" if kind == "grid" else "learned latents")
-    ax[3].set_xlabel("stored scalars"); ax[3].set_ylabel("RMSE"); ax[3].legend(fontsize=9)
+    ax[3].set_yticks([0.003, 0.01, 0.03], ["0.003", "0.01", "0.03"]); ax[3].set_xticks([10, 30, 100, 300], ["10", "30", "100", "300"])
+    ax[3].minorticks_off(); ax[3].set_xlabel("stored scalars"); ax[3].set_ylabel("RMSE"); ax[3].legend(fontsize=9)
     fig.savefig(Path(args.outdir) / "book23-kernel-attention.png", dpi=160)
 
 

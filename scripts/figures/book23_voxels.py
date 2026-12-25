@@ -106,7 +106,7 @@ def main():
     ax[0].set_xlabel("grid resolution N"); ax[0].set_ylabel("active voxels L"); ax[0].legend(fontsize=8)
     ax[0].set_title("surface voxels grow like $N^2$", fontsize=10)
     for a, res in zip(ax[1:], (32, 64)):
-        s = active(gyroid, res)[:, :, res // 2 + 1]
+        s = active(gyroid, res)[:, :, int(0.52 * res)]          # same height z = 0.02 in both panels
         a.imshow(s.T, cmap="Blues", vmin=0, vmax=1.4, origin="lower", interpolation="nearest")
         a.set(xticks=[], yticks=[]); a.set_title(f"gyroid, one slice, N={res}: {100 * s.mean():.0f}% active", fontsize=10)
     fig.savefig(Path(args.outdir) / "book23-voxel-count.png", dpi=160)

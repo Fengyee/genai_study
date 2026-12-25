@@ -32,7 +32,7 @@ def main():
     fig, ax = plt.subplots(1, 4, figsize=(12.5, 3.1), layout="constrained", width_ratios=[1, 1, 1, 1.2])
     grid(ax[0], lambda v, f: BLUE if v == 1 else ORANGE if f == 5 else GREY,
          "real data: fixed-camera video (row)\nor static multi-view (column)")
-    grid(ax[1], lambda v, f: BLUE if v == f % 6 else GREY, "input: one moving camera")
+    grid(ax[1], lambda v, f: BLUE if v == round(f * 5 / 7) else GREY, "input: one moving camera")
     grid(ax[2], lambda v, f: GREEN if (v == 3 or f == 2) else GREY, "factorised attention\nof token at (view 3, time 2)")
     n = 256
     k = np.array([2, 4, 8, 16, 32])
