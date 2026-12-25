@@ -135,7 +135,7 @@ def fig_modes(out):
     v0 = lambda u: (1 - u) ** 2 * (1 + 0.2**2) + u**2          # unconditional: one Gaussian, same variance
     guided = lambda f, u, w: w * f - (w - 1) * u * (1 - u) * g / v0(u)
     root_w = np.array([stable(guided(f, u, 7.5)) for f, u in zip(F, us)])
-    fine = np.linspace(0.35, 0.75, 81)
+    fine = np.linspace(0.35, 0.75, 401)
     Ff = [force(u) for u in fine]
     for w in (1, 7.5, 30, 100):
         r = np.array([stable(guided(f, u, w)) for f, u in zip(Ff, fine)])
