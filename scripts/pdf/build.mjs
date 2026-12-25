@@ -13,6 +13,7 @@ import katex from 'katex';
 import hljs from 'highlight.js';
 import { chromium } from 'playwright';
 import { PDFDocument, PDFName, PDFArray, PDFDict, PDFHexString, PDFNull, PDFNumber, PDFString, StandardFonts, rgb } from 'pdf-lib';
+import { shrink } from './shrink.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -273,7 +274,7 @@ function addOutline(pdf, rendered, target) {
   pdf.catalog.set(name('PageMode'), name('UseOutlines'));
 }
 
-const work = path.join(path.dirname(out), 'html');
+const work = path.join(root, 'artifacts/pdf/html');
 fs.mkdirSync(work, { recursive: true });
 const rendered = chapters.map(renderChapter);
 const browser = await chromium.launch();
@@ -317,6 +318,7 @@ pages.forEach((page, i) => {
 });
 book.setTitle('GenAI Study · 从概率建模到图像、视频与 3D 生成', { showInWindowTitleBar: true });
 book.setLanguage('zh-CN');
+shrink(book);
 const bytes = await book.save();
 fs.writeFileSync(out, bytes);
 console.log(`${out}: ${pages.length} pages, ${(bytes.length / 2 ** 20).toFixed(1)} MiB`);
