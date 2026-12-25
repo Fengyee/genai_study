@@ -30,7 +30,7 @@ def log_ticks(axis, powers):
 
 
 def sdf2(x, y):
-    """Signed distance (up to the blend) of two overlapping discs."""
+    """Signed distance (up to the blend) of two discs 0.02 apart."""
     return np.minimum(np.hypot(x + 0.35, y) - 0.42, np.hypot(x - 0.38, y - 0.12) - 0.3)
 
 
@@ -257,7 +257,7 @@ def sdf(path):
         ax[0].plot(l, w / w.max(), color=NOISE, ls=ls, lw=2, label=f"VolSDF，$b={b}$")
         phi = np.exp(d / b) / (1 + np.exp(d / b)) ** 2 / b
         ax[0].plot(l, phi / phi.max(), color=DATA, ls=ls, lw=2, label=f"NeuS，$b={b}$")
-    ax[0].axvline(1, color="k", lw=0.8)
+    ax[0].axvline(1, ymax=0.7, color="k", lw=0.8)
     ax[0].set(xlim=(0.6, 1.5), xlabel="沿射线的距离 $l$（表面在 $l=1$）", ylabel="渲染权重（峰值归一）",
               title="权重集中在表面附近")
     ax[0].set_ylim(0, 1.5)
@@ -307,8 +307,8 @@ def target(path):
     for v in (0.5, 1, 2, 4):
         t = np.tanh((2 + np.sqrt(2) * v * z) / v**2)
         print("sigma", v, "mean m", t.mean().round(3), "MSE", (2 * (1 - t) ** 2).mean().round(3))
-    ax[0].semilogx(s, e, color=ACCENT, lw=2.2, label="编号随机：$x_0=(-1,1)$ 或 $(1,-1)$")
-    ax[0].semilogx(s, 0 * s, color=DATA, lw=2.2, label="编号固定：$x_0=(-1,1)$")
+    ax[0].semilogx(s, e, color=ACCENT, lw=2.2, label="编号随机：$\\vartheta_0=(-1,1)$ 或 $(1,-1)$")
+    ax[0].semilogx(s, 0 * s, color=DATA, lw=2.2, label="编号固定：$\\vartheta_0=(-1,1)$")
     ax[0].axhline(2, color=GREY, ls=":", lw=1)
     ax[0].text(0.16, 2.04, "两点塌到中点的误差", fontsize=9.5, color=GREY)
     ax[0].set(xlabel="噪声级 $\\bar\\sigma$", ylabel="最优去噪器的平方误差", ylim=(-0.1, 2.9),
@@ -343,11 +343,11 @@ def target(path):
     rows = [("稠密体素 $256^3\\times4$", 4 * 256**3), ("哈希网格 $16\\times2^{19}\\times2$（上限）", 16 * 2**19 * 2),
             ("3DGS 场景 $10^6\\times59$", 59 * 10**6), ("三平面 $256^2\\times96$", 96 * 256**2),
             ("SDF 网格 $128^3$", 128**3), ("NeRF 两个 MLP", 2 * mlp), ("3DGS 物体 $65536\\times14$", 65536 * 14),
-            ("稀疏体素潜变量 $20000\\times8$", 160000), ("向量集 $512\\times8$", 4096)]
+            ("稀疏体素潜变量 $20000\\times8$", 160000), ("向量集 $512\\times32$", 512 * 32)]
     print("== storage ==", "one NeRF MLP", mlp)
     for name, v in rows:
         print(name, v, f"{v * 4 / 1e6:.3f} MB")
-    print("macs per 800x800 NeRF image", 800 * 800 * 256 * mlp)
+    print("macs per 512x512 NeRF image", 512 * 512 * 256 * mlp)
     from math import lgamma, log
     for K in (256, 65536):
         print("log K!", K, lgamma(K + 1), "nats; per item bits", lgamma(K + 1) / K / log(2))
