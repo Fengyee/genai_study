@@ -31,4 +31,4 @@ cd scripts/pdf && npm ci && cd ../.. && node scripts/pdf/build.mjs
 ## 检查记录（2026-12-25，Linux 四核 CPU，PyTorch 2.6.0，Python 见 quality 日志）
 
 - `bash scripts/quality.sh`：退出码 0，含文档检查（2372 条本地链接）、19 个教学例子、226 项测试和各冒烟运行。锁文件里的 `+cpu` 轮子在本环境下载不到，PyTorch 改从 PyPI 安装同版本。
-- `node scripts/pdf/build.mjs`：退出码 0，681 页，63.4 MiB；抽看约 50 页。用 PyMuPDF 去重压缩会损坏 7 页的字形，所以不压缩。
+- `node scripts/pdf/build.mjs`：退出码 0，685 页，63.4 MiB；抽看约 70 页。用 PyMuPDF 去重压缩会损坏 7 页的字形，所以不压缩。
