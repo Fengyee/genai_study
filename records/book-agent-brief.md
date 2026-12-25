@@ -38,3 +38,19 @@ Keep it under ~400 words:
 - papers you added beyond the curriculum list (with arXiv IDs you verified)
 - citation numbers you could not verify; claims you are unsure about
 - anything that conflicts with another chapter
+
+# Addendum 2026-12-25 (overrides the lines above where they differ)
+
+- Checkout: `/home/user/genai_study`. Do not run any git write command; the editor commits.
+- The chapter list changed: 24 信号视角, 25 高效高分辨率生成, 26 世界模型与生成系统, 27 进入研究 (was 24).
+- **Readability is the top request.** The reader finds parts of the book hard to follow. Therefore, in every chapter:
+  - Open the body with a short plain-language section 「先用大白话说一遍」 (150–300 字, right after the 带走 table): the problem, the one idea, the one picture/analogy. No undefined symbols.
+  - Before each long derivation: one sentence saying what we want and why; after it: one sentence of intuition. Say in words what each new symbol is when it appears, and re-state (not just point to) any result borrowed from another chapter.
+  - Give at least one small numeric example worked by hand for each core result. Short sentences; one idea per paragraph.
+  - Prefer fewer, deeper results over coverage. Target 35–55 KB per new chapter.
+- arXiv is NOT reachable from here (do not retry it or change any network setting). Use WebSearch to verify titles, IDs, claims and numbers. Cite sections by name unless you verified the number; never invent an equation/section number or a benchmark figure. List every unverified item in your report as `章 | claim | paper`.
+- Python: set `OMP_NUM_THREADS=1`; keep each script under ~3 minutes; many agents share 4 cores. Wait for `.venv/bin/python -c "import torch"` to work if it is still installing.
+- The book is also compiled to PDF by a Markdown→HTML→PDF tool with KaTeX: use only standard LaTeX math that KaTeX supports; images via `![alt](../assets/..)`; `<details>` is printed expanded.
+- Temporary files: only under `/tmp/claude-0/s/592084745642/scratchpad/<your-chapter>/`.
+- Do not run the whole test suite; run `scripts/check_docs.py` and fix errors in your own files only.
+- Final report ≤ 250 words.
