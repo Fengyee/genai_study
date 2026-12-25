@@ -195,7 +195,7 @@ async function print(browser, name, html) {
   });
   for (const text of overflow) problems.push(`${name}: still too wide after shrinking: ${text}`);
   const bytes = await page.pdf({
-    format: 'A4', margin: { top: '18mm', bottom: '18mm', left: '18mm', right: '18mm' }, printBackground: true, timeout: 300000,
+    format: 'A4', margin: { top: '18mm', bottom: '18mm', left: '18mm', right: '18mm' }, printBackground: true, tagged: false, timeout: 300000,
   });
   await page.close();
   return PDFDocument.load(bytes, { updateMetadata: false });

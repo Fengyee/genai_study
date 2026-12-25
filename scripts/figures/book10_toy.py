@@ -3,7 +3,7 @@
 Two toys, both with exact scores (no network, no training):
 
 * a 2-D two-class Gaussian mixture on the linear path x_u = (1-u) x_0 + u eps;
-* a 1-D Gaussian pair (unconditional N(0,1), conditional N(mu, c^2)) in the
+* a 1-D Gaussian pair (unconditional N(0,1), conditional N(mu, r^2)) in the
   (sigma_bar, x_bar) coordinates of chapter 09, where guided sampling has a closed form.
 """
 import numpy as np
@@ -86,27 +86,27 @@ def minor_fraction(x):
 
 
 # ---------------------------------------------------------------- 1-D Gaussian pair
-def gaussian_three_answers(w, c, mu=1.0, n=200001, tmax=1e9):
+def gaussian_three_answers(w, r, mu=1.0, n=200001, tmax=1e9):
     """Return (mean, std) of: true conditional, sharpened product, guided ODE, guided SDE.
 
-    Unconditional N(0,1), conditional N(mu, c^2). t = sigma_bar^2.
+    Unconditional N(0,1), conditional N(mu, r^2). t = sigma_bar^2.
     """
-    prec = w / c**2 + (1 - w)
-    sharp = (w * mu / c**2 / prec, prec**-0.5)
+    prec = w / r**2 + (1 - w)
+    sharp = (w * mu / r**2 / prec, prec**-0.5)
     # integrals over t in [0, inf) on a log grid (trapezoid)
     t = np.concatenate([[0.0], np.logspace(-9, np.log10(tmax), n)])
     trap = lambda f: float(np.sum(0.5 * (f[1:] + f[:-1]) * np.diff(t)))
-    ode_mean = 0.5 * w * mu * c**w * trap((c**2 + t) ** (-w / 2 - 1) * (1 + t) ** ((w - 1) / 2))
-    ode = (ode_mean, c**w)
-    sde_var = c ** (4 * w) * trap((c**2 + t) ** (-2 * w) * (1 + t) ** (2 * (w - 1)))
-    sde_mean = 2 * w * mu * c ** (2 * w) * trap((c**2 + t) ** (-w - 1) * (1 + t) ** (w - 1)) / 2
-    return {"cond": (mu, c), "sharp": sharp, "ode": ode, "sde": (sde_mean, sde_var**0.5)}
+    ode_mean = 0.5 * w * mu * r**w * trap((r**2 + t) ** (-w / 2 - 1) * (1 + t) ** ((w - 1) / 2))
+    ode = (ode_mean, r**w)
+    sde_var = r ** (4 * w) * trap((r**2 + t) ** (-2 * w) * (1 + t) ** (2 * (w - 1)))
+    sde_mean = 2 * w * mu * r ** (2 * w) * trap((r**2 + t) ** (-w - 1) * (1 + t) ** (w - 1)) / 2
+    return {"cond": (mu, r), "sharp": sharp, "ode": ode, "sde": (sde_mean, sde_var**0.5)}
 
 
-def gaussian_numeric(w, c, mu=1.0, smax=1e4, steps=40000, sde=False):
+def gaussian_numeric(w, r, mu=1.0, smax=1e4, steps=40000, sde=False):
     """Integrate the moment equations of the guided sampler directly (check of the above)."""
-    P = lambda s: w / (c**2 + s**2) + (1 - w) / (1 + s**2)
-    Pm = lambda s: w * mu / (c**2 + s**2)
+    P = lambda s: w / (r**2 + s**2) + (1 - w) / (1 + s**2)
+    Pm = lambda s: w * mu / (r**2 + s**2)
     k = 2.0 if sde else 1.0
 
     def rhs(s, m, v):                       # d/d sigma, integrating toward sigma = 0

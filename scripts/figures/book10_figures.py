@@ -15,11 +15,15 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
 sys.path.insert(0, str(Path(__file__).parent))
 import book10_toy as T  # noqa: E402
 
-plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+CJK_FONTS = ["PingFang SC", "Heiti SC", "Arial Unicode MS", "Noto Sans CJK SC", "Noto Sans CJK JP"]
+installed = {f.name for f in font_manager.fontManager.ttflist}
+# Name the font itself: labels that mix Chinese and math use only one font, without fallback.
+plt.rcParams["font.family"] = next((f for f in CJK_FONTS if f in installed), "sans-serif")
 plt.rcParams["axes.unicode_minus"] = False
 
 C_COND = "#1f5f99"
@@ -120,23 +124,23 @@ def sharpened(path, w=3):
     plt.close(fig)
 
 
-def gaussian(path, c=0.5, mu=1.0):
+def gaussian(path, r=0.5, mu=1.0):
     """1-D Gaussian pair: three different answers in closed form."""
     fig, ax = plt.subplots(1, 3, figsize=(14.0, 4.0), layout="constrained")
     pdf = lambda x, m, s: np.exp(-0.5 * ((x - m) / s) ** 2) / (s * np.sqrt(2 * np.pi))
     x = np.linspace(-2.5, 2.6, 1500)
     a = ax[0]
-    r = T.gaussian_three_answers(3, c, mu)
+    q3 = T.gaussian_three_answers(3, r, mu)
     a.plot(x, pdf(x, 0, 1), color=C_REF, ls="--", label="无条件 $p(x_0)=\\mathcal{N}(0,1)$")
-    a.plot(x, pdf(x, *r["cond"]), color=C_COND, lw=2, label="条件 $p(x_0|c)=\\mathcal{N}(1,0.5^2)$")
-    a.plot(x, pdf(x, *r["sharp"]), color=C_SHARP, lw=2, label="锐化分布 $p(x_0|c)^3p(x_0)^{-2}$")
-    a.plot(x, pdf(x, *r["sde"]), color=C_SDE, lw=2, label="引导 SDE 的输出")
-    a.plot(x, pdf(x, *r["ode"]), color=C_ODE, lw=2, label="引导 ODE 的输出")
+    a.plot(x, pdf(x, *q3["cond"]), color=C_COND, lw=2, label="条件 $p(x_0|c)=\\mathcal{N}(1,0.5^2)$")
+    a.plot(x, pdf(x, *q3["sharp"]), color=C_SHARP, lw=2, label="锐化分布 $p(x_0|c)^3p(x_0)^{-2}$")
+    a.plot(x, pdf(x, *q3["sde"]), color=C_SDE, lw=2, label="引导 SDE 的输出")
+    a.plot(x, pdf(x, *q3["ode"]), color=C_ODE, lw=2, label="引导 ODE 的输出")
     a.set_ylim(0, 3.4)
     a.set_xlabel("$x_0$")
-    a.set_title("w = 3 时的四个分布", fontsize=11)
+    a.set_title("w = 3 时的五个分布", fontsize=11)
     ws = np.linspace(1, 8, 57)
-    res = [T.gaussian_three_answers(w, c, mu, n=20001) for w in ws]
+    res = [T.gaussian_three_answers(w, r, mu, n=20001) for w in ws]
     for a, idx, name in [(ax[1], 1, "标准差"), (ax[2], 0, "均值")]:
         a.plot(ws, [q["cond"][idx] for q in res], color=C_COND, lw=2)
         a.plot(ws, [q["sharp"][idx] for q in res], color=C_SHARP, lw=2)
@@ -146,14 +150,14 @@ def gaussian(path, c=0.5, mu=1.0):
         a.set_title(f"终点分布的{name}", fontsize=11)
         a.grid(alpha=0.25)
     ax[1].set_yscale("log")
-    ax[1].text(5.2, 0.5 ** 5.2 * 1.6, "$c^{\\,w}$", color=C_ODE, fontsize=12)
-    ax[1].text(5.6, 0.29, "$(w/c^2+1-w)^{-1/2}$", color=C_SHARP, fontsize=11)
+    ax[1].text(5.2, 0.5 ** 5.2 * 1.6, "$r^{\\,w}$", color=C_ODE, fontsize=12)
+    ax[1].text(5.6, 0.29, "$(w/r^2+1-w)^{-1/2}$", color=C_SHARP, fontsize=11)
     fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncol=5, frameon=False)
     fig.savefig(path, dpi=DPI)
     plt.close(fig)
-    print("gaussian c=0.5 mu=1: w -> cond / sharp / ode / sde (mean, std)")
+    print("gaussian r=0.5 mu=1: w -> cond / sharp / ode / sde (mean, std)")
     for w in (1, 2, 3, 5, 8):
-        q = T.gaussian_three_answers(w, c, mu)
+        q = T.gaussian_three_answers(w, r, mu)
         print(f"  {w}: " + "  ".join(f"{k}=({m:.4f},{s:.4f})" for k, (m, s) in q.items()))
 
 
