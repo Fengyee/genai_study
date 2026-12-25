@@ -37,7 +37,7 @@
 | $`\mathrm{Str}`$ | rectified flow 的直度 | 不与 $`S`$ 混用 |
 | $`\tau`$ | 无全书含义 | 只作章内局部变量，使用处定义；MeanFlow 专题的 $`\tau`$ 见下文专题表 |
 | $`\epsilon_\phi,\ s_\phi`$ | 蒸馏中的**教师**网络，训练好后冻结 | 15、16、21 章。教师参数写 $`\phi`$，学生参数写 $`\theta`$ |
-| $`\epsilon_\psi,\ s_\psi`$ | 蒸馏中的**辅助**网络，跟踪当前生成分布的 score（DMD 的 fake score、VSD 的 LoRA） | 16、21 章 |
+| $`\epsilon_\psi,\ s_\psi`$ | 蒸馏中的**辅助**网络，跟踪当前生成分布的 score（DMD 的 fake score、VSD 的 LoRA） | 16、21 章。16 章把教师与辅助网络的 score 写作 $`s_{\mathrm{real}}`$、$`s_{\mathrm{fake}}`$ |
 | $`G_\theta`$ | 一步或少步生成器 | 03 章的 GAN 生成器与 16 章的学生；21 章里它的位置由渲染器 $`R(\vartheta,\xi)`$ 占据 |
 
 **3D 与频域章节的符号（20–24 章）。** 它们避开了上表已占用的字母，所以与论文写法不同：
