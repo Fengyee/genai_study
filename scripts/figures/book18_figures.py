@@ -151,7 +151,9 @@ def fig_attention_cost(out):
         F0 = 49 if m is COG5B else 81
         l, q = block_flops(video_tokens(F0, H, W, m), m)
         ax.plot(F0, q / (l + q), "o", color=c, ms=7)
-        ax.annotate(f"{q / (l + q):.0%}", (F0, q / (l + q)), textcoords="offset points", xytext=(6, -12), fontsize=9, color=c)
+        dx, dy = (-60, 18) if H == 720 else ((55, -48) if m is COG5B else (45, -30))      # clear of all curves
+        ax.annotate(f"{q / (l + q):.0%}", (F0, q / (l + q)), textcoords="offset points", xytext=(dx, dy), fontsize=9,
+                    color=c, arrowprops=dict(arrowstyle="-", color=c, lw=0.7))
     ax.set(xlabel="video frames F", ylabel="share of the $4L^2d$ term", ylim=(0, 1), title="Share of the attention-matrix term")
     ax = axes[2]
     lat = np.arange(1, 62)
@@ -160,7 +162,7 @@ def fig_attention_cost(out):
     ax.axvline(81, color=C_REF, lw=0.8, ls=":")
     ax.plot(81, 21 * S / (S + 21), "o", color=C_A)
     ax.annotate("20.7x at 81 frames", (81, 21 * S / (S + 21)), textcoords="offset points", xytext=(8, -4), fontsize=9)
-    ax.set(xlabel="video frames F  (480x832, S = 1560)", ylabel="$L^2$ / (F' S$^2$ + S F'$^2$)",
+    ax.set(xlabel="video frames F  (480x832, $L_s$ = 1560)", ylabel="$L^2$ / ($F' L_s^2 + L_s F'^2$)",
            title="Attention-matrix entries: full / factorized")
     handles, labels = [], []
     for a in axes[:2]:

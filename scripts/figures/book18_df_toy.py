@@ -10,7 +10,7 @@ autoregressive, pyramid), and that a denoiser that only knows shared noise level
 at conditional rollout with the replacement trick.
 Part 2 measures how a per-frame bias accumulates in a rollout with clean vs. re-noised context.
 
-Run from the repository root (about 10 seconds on CPU):
+Run from the repository root (about 30 seconds on CPU):
     .venv/bin/python scripts/figures/book18_df_toy.py --outdir docs/assets
 """
 import argparse
@@ -113,13 +113,14 @@ def main():
     rng = np.random.default_rng(0)
     n, steps, batch = 8, 200, 100_000
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.9), layout="constrained")
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.1), layout="constrained")
     lags = np.arange(n)
     axes[0].plot(lags, A1**lags, "k-", lw=5, alpha=0.25, label="data: 0.9^lag")
     print("Part 1: variance of frame 8, corr(frame 1, frame 2), corr(frame 1, frame 8)  [data: 1, 0.9, 0.478]")
     for (name, K), c, mk in zip(schedules(n, steps).items(), C, "os^"):
         s = np.cov(run_schedule(K, batch, rng).T)
-        print(f"  {name:15s} {s[-1, -1]:.3f} {s[0, 1]:.3f} {s[0, -1]:.3f}   ({len(K) - 1} network calls)")
+        r1, r7 = (s[0, k] / np.sqrt(s[0, 0] * s[k, k]) for k in (1, n - 1))
+        print(f"  {name:15s} {s[-1, -1]:.3f} {r1:.3f} {r7:.3f}   ({len(K) - 1} network calls)")
         axes[0].plot(lags, s[0] / np.sqrt(s[0, 0] * np.diag(s)), mk, color=c, ms=6, mfc="none", label=name)
     axes[0].set(xlabel="lag (frames)", ylabel="correlation with frame 1", title="One denoiser, three schedules")
     axes[0].legend(fontsize=8.5)
