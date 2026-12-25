@@ -16,6 +16,14 @@
 
 每节末尾给出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
+## 先用大白话说一遍
+
+训练生成模型最直接的办法是打分：把一张真实图片交给模型，问“你觉得它出现的概率有多大”，然后调参数让分数变高。麻烦在于，强大的模型往往会画图，却报不出这个分数：同一张图可能由许多组隐藏的随机数画出来，要把所有可能加在一起才是答案。
+
+本章是三种躲开这个大求和的办法。**自回归**像逐字写文章，每次只猜下一个字，全文的概率就是每一步概率相乘。**VAE** 承认算不准，改算一个保证不高于真实分数的“保底分”，把保底分往上推。**归一化流**像揉一块橡皮泥：只许拉伸、压缩，不许撕开或粘合，于是每个成品点只有一个来处，只要记下那里被拉大了几倍，密度就除以几倍。
+
+最后把“揉”拆成无穷多个小动作，就得到一条随时间流动的路径。扩散模型和 flow matching 都从这里长出来。
+
 ## 0. 动机：让 log p(x) 算得出来
 
 ### 0.1 最大似然在优化什么
@@ -28,7 +36,9 @@
 =-H(p_{\mathrm{data}})-D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta).
 ```
 
-第一项是数据的熵，与 $`\theta`$ 无关。所以**最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$**。这个方向的 KL 在“数据有、模型没有”的地方惩罚最重（$`p_\theta\to0`$ 时 $`\log(p_{\mathrm{data}}/p_\theta)\to\infty`$），因此似然模型倾向于覆盖所有模式，哪怕代价是把一部分概率放到数据之间的空白处。[03 章](03-gans.md)的 GAN 优化的是另一类散度，行为正好相反。
+第一项是数据的熵，与 $`\theta`$ 无关。所以**最大似然等价于最小化 $`D_{\mathrm{KL}}(p_{\mathrm{data}}\Vert p_\theta)`$**。这个方向的 KL 在“数据有、模型没有”的地方惩罚最重（$`p_\theta\to0`$ 时 $`\log(p_{\mathrm{data}}/p_\theta)\to\infty`$），因此似然模型倾向于覆盖所有模式，哪怕代价是把一部分概率放到数据之间的空白处。
+
+**算一个数。** 三个格子，数据分布是 $`(\tfrac12,\tfrac12,0)`$。模型甲几乎只会画第一格，$`(0.98,0.01,0.01)`$：KL 是 $`\tfrac12\log\tfrac{0.5}{0.98}+\tfrac12\log\tfrac{0.5}{0.01}=-0.34+1.96=1.62`$ nat。模型乙平均撒开，$`(\tfrac13,\tfrac13,\tfrac13)`$：KL 是 $`\log\tfrac{1/2}{1/3}=0.41`$ nat。乙有三分之一的概率画出不存在的东西，似然仍然远好于漏掉一个模式的甲。[03 章](03-gans.md)的 GAN 常见的失败正好在另一头：样本锐利，但会漏掉模式。
 
 ### 0.2 三条路
 
@@ -68,6 +78,8 @@ p_\theta(x)=\prod_{i=1}^{D}p_\theta(x_i\mid x_{\lt i}).
 
 **为什么这样就能算似然。** 每个因子是**一维**分布。离散变量用 softmax 输出一个类别分布，自动归一化；归一化的一维条件分布相乘，联合分布也自动归一化：先对 $`x_D`$ 求和，最后一个因子和为 1 消失，再对 $`x_{D-1}`$ 求和，依次到 $`x_1`$。高维积分的困难被拆成了 $`D`$ 个一维归一化。
 
+**算一个例子。** 两个二值像素，$`p(x_1{=}1)=0.6`$，$`p(x_2{=}1\mid x_1{=}1)=0.5`$，$`p(x_2{=}1\mid x_1{=}0)=0.25`$。四张“图” $`(1,1),(1,0),(0,1),(0,0)`$ 的概率依次是 $`0.6\times0.5=0.3`$、$`0.3`$、$`0.4\times0.25=0.1`$、$`0.3`$，加起来自动等于 1。
+
 **直觉：** 一次只回答一个小问题：“已经看到前面这些，下一个是什么？”
 
 ### 1.2 Teacher forcing：一次前向算出全部 D 项
@@ -80,7 +92,7 @@ p_\theta(x)=\prod_{i=1}^{D}p_\theta(x_i\mid x_{\lt i}).
 
 第 $`i`$ 项需要的前缀 $`x_{\lt i}`$ 就在训练样本里。把**真实前缀**喂给网络，叫教师强制（teacher forcing）。$`D`$ 项互不等待，可以一次前向并行算出；每一项是一个 $`V`$ 类分类的交叉熵（$`V`$ 是词表大小，像素取 256）。所以训练一个自回归模型和训练一个分类器在形式上相同，损失就是精确的负对数似然。
 
-单位换算：$`-\log p_\theta(x)`$ 的单位是 nat；除以 $`D\log 2`$ 得到每维比特数（bits/dim），这是图像似然论文报告的数字。
+单位换算：$`-\log p_\theta(x)`$ 的单位是 nat；除以 $`D\log 2`$ 得到每维比特数（bits/dim），这是图像似然论文报告的数字。上面例子里的图 $`(1,1)`$：两项交叉熵是 $`-\log0.6=0.511`$ 和 $`-\log0.5=0.693`$，合计 $`1.204`$ nat，即 $`1.204/(2\times0.693)=0.87`$ bits/dim。
 
 ### 1.3 输入移位与因果掩码
 
@@ -91,7 +103,7 @@ p_\theta(x)=\prod_{i=1}^{D}p_\theta(x_i\mid x_{\lt i}).
 - **因果掩码（causal mask）：** 注意力里第 $`i`$ 个位置只能看输入位置 $`j\le i`$。它保证“输出位置 $`i`$ 不依赖输入位置 $`j\gt i`$”。
 - **输入移位（input shift）：** 输入序列是 $`[\mathrm{BOS},x_1,\ldots,x_{D-1}]`$，标签是 $`[x_1,\ldots,x_D]`$。于是输入位置 $`j`$ 上放的是 $`x_{j-1}`$。
 
-合起来：输出位置 $`i`$ 能看输入位置 $`1,\ldots,i`$，其中放的是 $`\mathrm{BOS},x_1,\ldots,x_{i-1}`$，恰好是 $`x_{\lt i}`$。只有掩码没有移位时，输入位置 $`i`$ 放的就是 $`x_i`$，标签泄漏。
+合起来：输出位置 $`i`$ 能看输入位置 $`1,\ldots,i`$，其中放的是 $`\mathrm{BOS},x_1,\ldots,x_{i-1}`$，恰好是 $`x_{\lt i}`$。以 $`D=3`$ 为例，输入是 $`[\mathrm{BOS},x_1,x_2]`$，第 2 个输出看到 $`\mathrm{BOS},x_1`$，标签是 $`x_2`$；第 1 个输出只看到起始符 BOS，学的是无条件的 $`p(x_1)`$。只有掩码没有移位时，输入位置 $`i`$ 放的就是 $`x_i`$，标签泄漏。
 
 下图在一个随机初始化的单层因果注意力模型上，用自动微分算出每个输出对每个输入 token 是否有依赖：
 
@@ -149,19 +161,27 @@ for i in range(D):                                   # D 次前向，每次只�
 p_\theta(x)=\int q(z\mid x)\,\frac{p_\theta(x,z)}{q(z\mid x)}\,dz=\mathbb E_{z\sim q(z\mid x)}\!\left[\frac{p_\theta(x,z)}{q(z\mid x)}\right].
 ```
 
-记比值 $`w(z)=p_\theta(x,z)/q(z\mid x)`$，叫重要性权重（importance weight）。这是恒等式，对任何在后验非零处也非零的 $`q`$ 都成立。$`q`$ 越集中在“可能生成了 $`x`$ 的那些 $`z`$”上，$`w`$ 的波动越小。
+记比值 $`w(z)=p_\theta(x,z)/q(z\mid x)`$，叫重要性权重（importance weight）。它回答“这个 $`z`$ 对 $`p_\theta(x)`$ 贡献多少，再除以我抽到它的频率”。这是恒等式，对任何在后验非零处也非零的 $`q`$ 都成立。$`q`$ 选得越好，$`w`$ 的波动越小。
 
-训练需要的是 $`\log p_\theta(x)`$ 的梯度。$`\log`$ 在期望外面，单个样本的 $`\log w(z)`$ 不是 $`\log\mathbb E[w]`$ 的无偏估计。下面两种推导给出同一个可以用单样本估计的替代目标。
+**还差一步。** 训练要最大化的是 $`\log p_\theta(x)=\log\mathbb E_q[w]`$，$`\log`$ 在期望外面。抽一个 $`z`$ 算 $`\log w(z)`$，平均下来得到的是 $`\mathbb E_q[\log w]`$，两者不相等。用一个只有两种 $`z`$ 的例子看差多少，本节后面会反复用它。
+
+**两值例子。** $`z`$ 只取 0 或 1，先验各 $`\tfrac12`$。对手头这个 $`x`$，解码器给出 $`p(x\mid z{=}0)=0.1`$、$`p(x\mid z{=}1)=0.9`$，于是 $`p(x)=\tfrac12(0.1+0.9)=0.5`$，$`\log p(x)=-0.693`$。取 $`q`$ 等于先验，$`w(z)=p(z)\,p(x\mid z)/q(z)=p(x\mid z)`$，以各一半的机会等于 $`0.1`$ 或 $`0.9`$：
+
+```math
+\mathbb E_q[\log w]=\tfrac12(\log0.1+\log0.9)=\tfrac12(-2.303-0.105)=-1.204 .
+```
+
+它比 $`\log p(x)`$ 低 $`0.511`$。总是偏低，这一点可以利用：$`\mathbb E_q[\log w]`$ 是 $`\log p(x)`$ 的**下界**，而且能用单个样本无偏估计。下面两种推导分别回答“为什么一定偏低”和“低了多少”。
 
 ### 2.2 推导一：Jensen 不等式
 
-**用到的事实。** $`\log`$ 是凹函数，它的图像在任意一点的切线下方：对任意 $`a>0`$ 和 $`w>0`$，
+**用到的事实。** $`\log`$ 是凹函数，它的图像不会高过任意一点的切线。在点 $`a`$ 处，切线的高度是 $`\log a`$、斜率是 $`1/a`$，所以对任意 $`a>0`$ 和 $`w>0`$，
 
 ```math
 \log w\le\log a+\frac{w-a}{a}.
 ```
 
-取 $`a=\mathbb E[w]`$，两边对 $`w`$ 求期望，右边第二项的期望是 $`(\mathbb E[w]-a)/a=0`$，得到 Jensen 不等式 $`\mathbb E[\log w]\le\log\mathbb E[w]`$。等号成立当且仅当 $`w`$ 几乎处处等于常数。
+取 $`a=\mathbb E[w]`$（一个固定的数），两边对随机的 $`w`$ 求期望，右边第二项的期望是 $`(\mathbb E[w]-a)/a=0`$，得到 Jensen 不等式 $`\mathbb E[\log w]\le\log\mathbb E[w]`$。等号成立当且仅当 $`w`$ 几乎处处等于常数。
 
 **代入。** 把 $`w(z)=p_\theta(x,z)/q(z\mid x)`$、$`z\sim q`$ 代入：
 
@@ -171,9 +191,11 @@ p_\theta(x)=\int q(z\mid x)\,\frac{p_\theta(x,z)}{q(z\mid x)}\,dz=\mathbb E_{z\s
 
 $`\mathcal L(x)`$ 叫证据下界（evidence lower bound, ELBO）。它是一个期望在最外层的量，可以用一个 $`z\sim q`$ 的样本无偏估计。等号条件是 $`w(z)`$ 为常数，即 $`p_\theta(x,z)/q(z\mid x)=p_\theta(x)`$，也就是 $`q(z\mid x)=p_\theta(z\mid x)`$。
 
+**直觉：** $`\log`$ 对偏小的 $`w`$ 罚得重、对偏大的 $`w`$ 奖得轻，所以 $`w`$ 一波动，平均 log 就吃亏；$`w`$ 不波动就没有损失。
+
 ### 2.3 推导二：log p 减去一个 KL
 
-Jensen 只说“有差距”，第二种推导算出差距是多少。$`\log p_\theta(x)`$ 不含 $`z`$，对 $`q`$ 取期望不变；再用贝叶斯公式 $`p_\theta(x)=p_\theta(x,z)/p_\theta(z\mid x)`$，并在分子分母同乘 $`q`$：
+Jensen 只说“有差距”，第二种推导算出差距是多少。三步：$`\log p_\theta(x)`$ 不含 $`z`$，对 $`q`$ 取期望不变；用贝叶斯公式 $`p_\theta(x)=p_\theta(x,z)/p_\theta(z\mid x)`$；分子分母同乘 $`q`$，再把乘积的 log 拆成两个 log 之和：
 
 ```math
 \begin{aligned}
@@ -189,13 +211,15 @@ Jensen 只说“有差距”，第二种推导算出差距是多少。$`\log p_\
 
 KL 非负，再次得到 $`\mathcal L\le\log p_\theta`$；差距恰好是近似后验到真实后验的 KL。
 
-**直觉：** 最大化 ELBO 同时做两件事。对 $`\theta`$：抬高 $`\log p_\theta(x)`$。对 $`q`$：$`\log p_\theta(x)`$ 与 $`q`$ 无关，所以抬高 ELBO 就是压低差距，让 $`q`$ 贴近真实后验。
+**用两值例子核对。** 真实后验是 $`p(z{=}1\mid x)=\tfrac12\times0.9/0.5=0.9`$，$`p(z{=}0\mid x)=0.1`$，而 $`q`$ 是各一半。$`D_{\mathrm{KL}}=\tfrac12\log\tfrac{0.5}{0.1}+\tfrac12\log\tfrac{0.5}{0.9}=\tfrac12(1.609-0.588)=0.511`$，正是 §2.1 里低掉的那个数。把 $`q`$ 换成 $`(0.1,0.9)`$，两个 $`w`$ 都等于 $`0.05/0.1=0.45/0.9=0.5=p(x)`$，差距为 0。
 
-**图。** 取一个能手算的例子：$`z\sim\mathcal N(0,1)`$，$`x\mid z\sim\mathcal N(z,0.49)`$，观测 $`x=1.3`$。此时 $`p(x)=\mathcal N(x;0,1.49)`$，$`\log p(x)=-1.685`$；真实后验是 $`\mathcal N(0.872,\,0.573^2)`$。取 $`q=\mathcal N(m,s^2)`$，ELBO 有闭式（§2.4 的两项）。
+**直觉：** 最大化 ELBO 同时调两组参数。对 $`\theta`$：抬高 $`\log p_\theta(x)`$，或者让真实后验变得更像 $`q`$（IWAE 要缓解的正是后一种偏置）。对 $`q`$：$`\log p_\theta(x)`$ 与 $`q`$ 无关，所以抬高 ELBO 就是压低差距，让 $`q`$ 贴近真实后验。
+
+**图。** 换成连续的 $`z`$，取一个仍能手算的例子：$`z\sim\mathcal N(0,1)`$，$`x\mid z\sim\mathcal N(z,0.49)`$，观测 $`x=1.3`$。此时 $`p(x)=\mathcal N(x;0,1.49)`$，$`\log p(x)=-1.685`$；真实后验是 $`\mathcal N(0.872,\,0.573^2)`$。取 $`q=\mathcal N(m,s^2)`$，ELBO 有闭式（§2.4 的两项）。
 
 ![左：先验、真实后验与一个中等的 q 三条密度曲线，后验集中在观测 x=1.3 的左侧。中：ELBO 随 q 的均值 m 变化是一条开口向下的抛物线，始终在 log p(x)=-1.685 这条水平线下方，差距等于 q 到后验的 KL；s 取后验标准差且 m 取后验均值时曲线顶点碰到水平线。右：q 取先验时，IWAE 下界随样本数 K 从 -3.31 单调上升，K=64 时到 -1.69，逼近 log p(x)](../assets/book02-elbo-gap.png)
 
-中图：$`s`$ 等于后验标准差的那条曲线，顶点正好碰到 $`\log p(x)`$；$`s=1`$ 的那条无论 $`m`$ 取什么都碰不到，因为 $`q`$ 的形状不对。
+中图：$`s`$ 等于后验标准差的那条曲线，顶点正好碰到 $`\log p(x)`$；$`s=1`$ 的那条无论 $`m`$ 取什么都碰不到，因为 $`q`$ 的宽度不对。
 
 **适用条件：** VAE 让 $`q`$ 取对角高斯，真实后验一般不是高斯，差距不会为零。比较两个 VAE 的 ELBO 时，差别可能来自 $`\log p_\theta`$，也可能来自差距。
 
@@ -216,7 +240,7 @@ KL 非负，再次得到 $`\mathcal L\le\log p_\theta`$；差距恰好是近似�
 -\log p_\theta(x\mid z)=\frac{\Vert x-\mu_\theta(z)\Vert_2^2}{2\sigma^2}+\frac D2\log(2\pi\sigma^2),
 ```
 
-即平方误差除以 $`2\sigma^2`$ 加常数。“VAE 的重建损失是 MSE”是这个选择的结果；解码器取 Bernoulli 就得到二元交叉熵。
+即平方误差除以 $`2\sigma^2`$ 加常数。这里的 $`\sigma`$ 是解码器的固定噪声，与编码器输出的 $`\sigma_\phi(x)`$ 是两个量。“VAE 的重建损失是 MSE”是这个选择的结果；解码器取 Bernoulli 就得到二元交叉熵。
 
 **KL 项。** 一维情形 $`q=\mathcal N(\mu,\sigma^2)`$、$`p=\mathcal N(0,1)`$，按定义 $`D_{\mathrm{KL}}=\mathbb E_q[\log q-\log p]`$ 分别算两个期望，用 $`\mathbb E_q[(z-\mu)^2]=\sigma^2`$ 和 $`\mathbb E_q[z^2]=\mu^2+\sigma^2`$：
 
@@ -234,23 +258,32 @@ D_{\mathrm{KL}}\big(\mathcal N(\mu,\sigma^2)\,\Vert\,\mathcal N(0,1)\big)=\tfrac
 
 对角高斯各维独立，$`d`$ 维的 KL 是各维之和。它在 $`\mu=0,\sigma=1`$ 时为 0，把每个样本的 $`q_\phi(z\mid x)`$ 拉向先验。
 
+**算一个例子。** 用 §2.3 图中的高斯例子（$`x=1.3`$，解码器方差 $`0.49`$，$`D=1`$，$`\mu_\theta(z)=z`$）。重建项里 $`\mathbb E_q[(x-z)^2]=(x-\mu)^2+\sigma^2`$，常数项是 $`-\tfrac12\log(2\pi\times0.49)=-0.562`$。比较两个 $`q`$：
+
+| $`q`$ | 重建项 | KL 项 | ELBO |
+| --- | --- | --- | --- |
+| 先验 $`\mathcal N(0,1)`$ | $`-0.562-\tfrac{1.69+1}{0.98}=-3.307`$ | $`0`$ | $`-3.307`$ |
+| 真实后验 $`\mathcal N(0.872,0.329)`$ | $`-0.562-\tfrac{0.183+0.329}{0.98}=-1.084`$ | $`\tfrac12(0.761+0.329-1+1.112)=0.601`$ | $`-1.685`$ |
+
+离开先验要付 $`0.601`$ nat 的 KL，换来重建项改善 $`2.22`$ nat，划算；付到刚好等于真实后验时 ELBO 达到 $`\log p(x)=-1.685`$。
+
 **两项的拉扯。** 重建项希望 $`q_\phi(z\mid x)`$ 又窄又各不相同，好让解码器分清每个 $`x`$；KL 项希望所有 $`q_\phi(z\mid x)`$ 都像先验，这样生成时从 $`p(z)`$ 采的 $`z`$ 落在解码器见过的区域。从信息的角度，KL 项是把 $`x`$ 的信息写进 $`z`$ 要付的“码长”，重建项是剩余信息的码长。
 
 - **去掉 KL 项**得到普通自编码器：重建好，但潜空间没有被约束成先验的形状，从 $`p(z)`$ 采样解码出的不是数据。
-- **给 KL 项乘权重 $`\beta`$** 改变压缩与重建的平衡：$`\beta>1`$ 时目标仍是 $`\log p_\theta`$ 的下界，只是更松；$`\beta\lt 1`$ 时目标等于 ELBO 加上 $`(1-\beta)`$ 倍的 KL 项，不再是下界。[11 章](11-latent-tokenizers.md)的潜空间自编码器用极小的 $`\beta`$：它只要一个尺度合适的潜空间，生成交给扩散模型。
+- **给 KL 项乘权重 $`\beta`$** 改变压缩与重建的平衡：$`\beta>1`$ 时目标仍是 $`\log p_\theta`$ 的下界，只是更松；$`\beta\lt 1`$ 时目标等于 ELBO 加上 $`(1-\beta)`$ 倍的 KL 项，可能超过 $`\log p_\theta`$，不再保证是下界。[11 章](11-latent-tokenizers.md)的潜空间自编码器用极小的 $`\beta`$：它只要一个尺度合适的潜空间，生成交给扩散模型。
 - **代码里的陷阱：** 重建项对像素求**和**才对应上面的公式。对像素取均值相当于把 KL 权重放大 $`D`$ 倍。
 
 ### 2.5 重参数化：让梯度穿过采样
 
-**问题。** 重建项 $`\mathbb E_{q_\phi(z\mid x)}[\log p_\theta(x\mid z)]`$ 对 $`\theta`$ 求导没有困难：采 $`z`$，反传。对 $`\phi`$ 求导时，$`\phi`$ 出现在“从哪个分布采样”里，采样这个操作不可导。
+**问题。** 重建项 $`\mathbb E_{q_\phi(z\mid x)}[\log p_\theta(x\mid z)]`$ 对 $`\theta`$ 求导没有困难：采 $`z`$，反传。对 $`\phi`$ 求导时，$`\phi`$ 出现在“从哪个分布采样”里。`Normal(mu, sigma).sample()` 只返回一个数，计算图到这里断开：反传到 $`z`$ 之后，不知道 $`\phi`$ 动一点时 $`z`$ 该怎么动。
 
-**不改采样方式会怎样。** 记被积函数 $`r(z)=\log p_\theta(x\mid z)`$。把期望写成积分，用 $`\nabla_\phi q_\phi=q_\phi\nabla_\phi\log q_\phi`$：
+**不改采样方式会怎样。** 记被积函数 $`r(z)=\log p_\theta(x\mid z)`$。把期望写成积分，把导数移进积分号。$`\log`$ 的求导法则 $`\nabla_\phi\log q_\phi=\nabla_\phi q_\phi/q_\phi`$ 改写成 $`\nabla_\phi q_\phi=q_\phi\nabla_\phi\log q_\phi`$，积分里重新出现 $`q_\phi`$，又成为期望：
 
 ```math
 \nabla_\phi\,\mathbb E_{q_\phi}[r(z)]=\int r(z)\,\nabla_\phi q_\phi(z)\,dz=\int r(z)\,q_\phi(z)\,\nabla_\phi\log q_\phi(z)\,dz=\mathbb E_{q_\phi}\big[r(z)\,\nabla_\phi\log q_\phi(z)\big].
 ```
 
-这个 score-function 估计（也叫 REINFORCE）无偏，但它只用到 $`r`$ 的**值**，没用 $`r`$ 的梯度，方差大。
+这个 score-function 估计（也叫 REINFORCE）无偏，但它只用到 $`r`$ 的**值**，没用 $`r`$ 的梯度：只知道“这个 $`z`$ 得了几分”，不知道“往哪边挪会更好”，方差大。
 
 **重参数化（reparameterization）。** 高斯样本可以写成固定噪声的确定性函数：
 
@@ -268,7 +301,7 @@ z=\mu_\phi(x)+\sigma_\phi(x)\odot\epsilon,\qquad\epsilon\sim\mathcal N(0,I).
 
 **直觉：** 把随机性挪到网络外面，网络内部全是确定性计算，自动微分照常工作。
 
-**图。** 取 $`r(z)=z^2`$、$`q=\mathcal N(\mu,1)`$、$`\mu=1`$。$`\mathbb E[z^2]=\mu^2+1`$，真实梯度是 $`2\mu=2`$。重参数化的单样本估计是 $`\partial_\mu(\mu+\epsilon)^2=2z`$；score-function 的是 $`r(z)\,\partial_\mu\log q(z)=z^2(z-\mu)`$，因为 $`\log q(z)=-\tfrac12(z-\mu)^2+\text{常数}`$：
+**图。** 取 $`r(z)=z^2`$、$`q=\mathcal N(\mu,1)`$、$`\mu=1`$。$`\mathbb E[z^2]=\mu^2+1`$，真实梯度是 $`2\mu=2`$。重参数化的单样本估计是 $`\partial_\mu(\mu+\epsilon)^2=2z`$；score-function 的是 $`r(z)\,\partial_\mu\log q(z)=z^2(z-\mu)`$，因为 $`\log q(z)=-\tfrac12(z-\mu)^2+\text{常数}`$。抽到 $`\epsilon=2`$（$`z=3`$）时，两者分别给出 $`6`$ 和 $`9\times2=18`$；抽到 $`\epsilon=0`$（$`z=1`$）时给出 $`2`$ 和 $`0`$。平均都是 2，后者的摆幅大得多：
 
 ![左：两种单样本梯度估计的直方图，均值都是 2，重参数化估计的标准差 2.0，score-function 估计的标准差 5.5 且有长尾。右：潜变量维数从 1 升到 1024，重参数化估计的标准差保持在 2，score-function 估计的标准差从 5 升到约 2000](../assets/book02-reparam-variance.png)
 
@@ -300,7 +333,7 @@ print(m.item(), log_s.exp().item(), elbo.item())
 
 **问题。** ELBO 的差距由 $`q`$ 的质量决定。$`q`$ 的分布族固定时，还能不能更接近 $`\log p_\theta(x)`$？
 
-**想法。** §2.1 的恒等式 $`p_\theta(x)=\mathbb E_q[w]`$ 用 $`K`$ 个独立样本的均值来估计也无偏。先平均、再取 log、再取期望：
+**想法。** §2.1 的恒等式 $`p_\theta(x)=\mathbb E_q[w]`$ 用 $`K`$ 个独立样本的均值来估计也无偏。先把 $`K`$ 个 $`w`$ 平均，再取 log，最后对抽样取期望：
 
 ```math
 \mathcal L_K(x)=\mathbb E_{z_1,\ldots,z_K\sim q(z\mid x)}\!\left[\log\frac1K\sum_{k=1}^{K}w(z_k)\right],\qquad w(z_k)=\frac{p_\theta(x,z_k)}{q(z_k\mid x)} .
@@ -314,7 +347,9 @@ $`K=1`$ 时 $`\mathcal L_1`$ 就是 ELBO。这是重要性加权自编码器（i
 \mathcal L_K=\mathbb E\big[\log\bar w_K\big]\le\log\mathbb E\big[\bar w_K\big]=\log p_\theta(x).
 ```
 
-**它随 $`K`$ 单调变紧。** 设 $`m\lt K`$。从 $`K`$ 个下标里均匀随机抽 $`m`$ 个组成子集 $`I`$，每个下标被抽中的概率是 $`m/K`$，所以子集均值对 $`I`$ 的期望等于全体均值：
+**它随 $`K`$ 单调变紧。** 要证 $`\mathcal L_K\ge\mathcal L_m`$（$`m\lt K`$；本小节的 $`m`$ 是样本个数，不是 $`q`$ 的均值）。思路是把 $`K`$ 个样本的均值看成“许多 $`m`$ 个样本的均值”再平均一次，然后用 Jensen。
+
+例如 $`K=3,m=2`$：三个两两均值 $`\tfrac{w_1+w_2}2,\tfrac{w_1+w_3}2,\tfrac{w_2+w_3}2`$ 的平均是 $`\tfrac{w_1+w_2+w_3}3`$。一般地，从 $`K`$ 个下标里均匀随机抽 $`m`$ 个组成子集 $`I`$，每个下标被抽中的概率是 $`m/K`$，所以子集均值对 $`I`$ 的期望等于全体均值：
 
 ```math
 \mathbb E_I\!\left[\frac1m\sum_{k\in I}w(z_k)\right]=\frac1m\sum_{k=1}^{K}\frac mK\,w(z_k)=\bar w_K .
@@ -334,7 +369,11 @@ $`K=1`$ 时 $`\mathcal L_1`$ 就是 ELBO。这是重要性加权自编码器（i
 
 $`K\to\infty`$ 时由大数定律 $`\bar w_K\to p_\theta(x)`$，在 $`w`$ 有界的条件下 $`\mathcal L_K\to\log p_\theta(x)`$。
 
-**直觉：** $`\log`$ 的凹性惩罚的是被平均量的波动。$`K`$ 个权重先平均，波动缩小到 $`1/\sqrt K`$（01 章的蒙特卡洛误差），Jensen 的损失随之缩小。§2.3 图的右格是数值结果：$`q`$ 取先验这个很差的选择，$`\mathcal L_1=-3.31`$，$`\mathcal L_8=-1.77`$，$`\mathcal L_{64}=-1.69`$，逼近 $`-1.685`$。
+**直觉：** $`\log`$ 的凹性惩罚的是被平均量的波动。$`K`$ 个权重先平均，波动缩小到 $`1/\sqrt K`$（01 章的蒙特卡洛误差），Jensen 的损失随之缩小。
+
+**用两值例子算 $`K=2`$。** 两个 $`w`$ 的均值以概率 $`\tfrac14,\tfrac12,\tfrac14`$ 等于 $`0.1,0.5,0.9`$，所以 $`\mathcal L_2=\tfrac14(-2.303)+\tfrac12(-0.693)+\tfrac14(-0.105)=-0.949`$，落在 $`\mathcal L_1=-1.204`$ 与 $`\log p(x)=-0.693`$ 之间。一好一坏两个样本凑在一起时，好样本救了坏样本。
+
+§2.3 图的右格是高斯例子的结果：$`q`$ 取先验这个很差的选择，$`\mathcal L_1=-3.31`$，$`\mathcal L_8=-1.77`$，$`\mathcal L_{64}=-1.69`$，逼近 $`-1.685`$。
 
 **怎么用。** IWAE 有两个用途：作为训练目标；更常见的是作为**评价工具**，VAE 论文报告的“测试 log-likelihood”多是用几千个样本算的 $`\mathcal L_K`$。$`K`$ 很大时下界更紧，但编码器收到的梯度信噪比下降（Rainforth et al. 2018），所以训练时 $`K`$ 不是越大越好。
 
@@ -352,7 +391,7 @@ $`K\to\infty`$ 时由大数定律 $`\bar w_K\to p_\theta(x)`$，在 $`w`$ 有界
 
 **问题。** VAE 的积分来自“很多 $`z`$ 都可能生成同一个 $`x`$”。如果生成器 $`x=g_\theta(z)`$ 是**可逆**的，每个 $`x`$ 只对应一个 $`z=f_\theta(x)`$，其中 $`f_\theta=g_\theta^{-1}`$。积分消失，只需追踪体积变化。
 
-**公式。** 01 章 §1 从 CDF 推出一维情形 $`p_X(x)=p_Z(z)/\lvert g'(z)\rvert`$，并说明 $`D`$ 维时导数换成 Jacobian 行列式。几何上：$`z`$ 处边长为 $`\Delta`$ 的小立方体被 $`g_\theta`$ 映成一个平行多面体，局部线性近似 $`g_\theta(z+\Delta e)\approx g_\theta(z)+J_{g}(z)\,\Delta e`$（$`e`$ 是任一坐标方向）说明它的体积是 $`\lvert\det J_g(z)\rvert\,\Delta^D`$。小立方体里的概率 $`p_Z(z)\,\Delta^D`$ 搬过去后摊在这个新体积上：
+**公式。** 01 章 §1 从 CDF 推出一维情形 $`p_X(x)=p_Z(z)/\lvert g'(z)\rvert`$，并说明 $`D`$ 维时导数换成 Jacobian 行列式。几何上：取 $`z`$ 处边长为 $`\Delta`$ 的小立方体。局部线性近似 $`g_\theta(z+\Delta e_i)\approx g_\theta(z)+\Delta\,J_{g}(z)\,e_i`$ 说明，沿第 $`i`$ 个坐标方向 $`e_i`$ 的那条边被映成 $`\Delta`$ 乘 $`J_g`$ 的第 $`i`$ 列。这 $`D`$ 条新边张成一个平行多面体（二维时是平行四边形），行列式的几何含义就是它的体积：$`\lvert\det J_g(z)\rvert\,\Delta^D`$。小立方体里的概率 $`p_Z(z)\,\Delta^D`$ 搬过去后摊在这个新体积上：
 
 ```math
 p_\theta(x)=\frac{p_Z(z)}{\lvert\det J_{g}(z)\rvert},\qquad
@@ -369,9 +408,17 @@ p_\theta(x)=\frac{p_Z(z)}{\lvert\det J_{g}(z)\rvert},\qquad
 
 这是第二种写法，也是全书的标准写法：$`g_\theta:z\mapsto x`$ 是**生成方向**，$`f_\theta=g_\theta^{-1}:x\mapsto z`$ 是**归一化方向**（把数据“归一化”成高斯，normalizing flow 的名字由此而来）。算似然只用 $`f_\theta`$，log 行列式前是加号；采样只用 $`g_\theta`$。Real NVP 与 Glow 用的是同一套字母。
 
+**算一个例子。** 二维生成映射 $`g(z)=(2z_1,\ z_1+z_2)`$，标准高斯先验，数据点 $`x=(2,3)`$。
+
+- 逆映射：$`f(x)=(x_1/2,\ x_2-x_1/2)`$，所以 $`z=(1,2)`$。
+- 行列式：$`J_g=\begin{pmatrix}2&0\\1&1\end{pmatrix}`$，$`\det J_g=2`$；$`J_f=\begin{pmatrix}1/2&0\\-1/2&1\end{pmatrix}`$，$`\det J_f=\tfrac12`$，互为倒数。
+- 密度：$`\log p_Z(z)=-\log2\pi-\tfrac12(1+4)=-4.338`$，$`\log p(x)=-4.338+\log\tfrac12=-5.031`$。
+
+小正方形被拉成面积两倍的平行四边形，密度减半。$`J_g`$ 左下角的 1 只造成倾斜，不改变面积；§3.3 的耦合层靠的就是这一点。
+
 ### 3.2 多层累加
 
-一层可逆变换表达力有限，把 $`K`$ 层串起来。沿归一化方向记 $`h_K=x`$，$`h_{k-1}=f_k(h_k)`$，$`z=h_0`$，即 $`f_\theta=f_1\circ\cdots\circ f_K`$；生成方向把每层反过来，$`h_k=g_k(h_{k-1})`$，$`g_k=f_k^{-1}`$。
+一层可逆变换表达力有限，把 $`K`$ 层串起来（这里 $`K`$ 是层数）。编号从噪声端数起：$`z=h_0\to h_1\to\cdots\to h_K=x`$ 是生成方向，$`h_k`$ 是第 $`k`$ 层之后的中间状态。沿归一化方向记 $`h_K=x`$，$`h_{k-1}=f_k(h_k)`$，$`z=h_0`$，即 $`f_\theta=f_1\circ\cdots\circ f_K`$；生成方向把每层反过来，$`h_k=g_k(h_{k-1})`$，$`g_k=f_k^{-1}`$。
 
 **用到的两个事实。** 复合函数的 Jacobian 是各层 Jacobian 的乘积（链式法则）；乘积的行列式等于行列式的乘积。
 
@@ -389,7 +436,7 @@ J_f(x)=J_{f_1}(h_1)\,J_{f_2}(h_2)\cdots J_{f_K}(h_K),\qquad
 
 第二个等号对每一层用了 §3.1 的 $`\det J_{f_k}(h_k)=1/\det J_{g_k}(h_{k-1})`$。
 
-**直觉：** 每过一层，log 密度记一笔体积账，总账是各层之和。训练时从 $`x`$ 出发依次过 $`f_K,\ldots,f_1`$ 得到 $`z`$，沿途累加每层的 log 行列式，最大化上式；采样时从 $`z\sim p_Z`$ 出发依次过 $`g_1,\ldots,g_K`$。
+**直觉：** 每过一层，log 密度记一笔体积账，总账是各层之和。例如一维、两层：$`z=0.5`$ 先乘 3、再除以 2 得到 $`x=0.75`$，$`\log p(x)=\log p_Z(0.5)-\log3+\log2=-1.044-0.405=-1.449`$。训练时从 $`x`$ 出发依次过 $`f_K,\ldots,f_1`$ 得到 $`z`$，沿途累加每层的 log 行列式，最大化上式；采样时从 $`z\sim p_Z`$ 出发依次过 $`g_1,\ldots,g_K`$。
 
 归一化流（normalizing flow）对每一层有两个要求：逆映射算得动；Jacobian 行列式算得动。一般 $`D\times D`$ 矩阵的行列式要 $`O(D^3)`$ 运算，仅构造 Jacobian 就要 $`D`$ 次反传；$`D=3072`$ 时每个样本每层 $`D^3\approx2.9\times10^{10}`$。流模型的架构设计就是在找行列式便宜又足够灵活的层。
 
@@ -401,7 +448,7 @@ J_f(x)=J_{f_1}(h_1)\,J_{f_2}(h_2)\cdots J_{f_K}(h_K),\qquad
 h'_a=h_a,\qquad h'_b=h_b\odot\exp\!\big(s(h_a)\big)+t(h_a),
 ```
 
-$`s,t`$ 是任意神经网络，输入 $`d`$ 维，输出 $`D-d`$ 维。
+$`s,t`$ 是任意神经网络，输入 $`d`$ 维，输出 $`D-d`$ 维：$`s`$ 是缩放的对数，$`t`$ 是平移量（本小节的 $`t`$ 与时间无关）。撇号表示这一层的输出，不是导数。
 
 **Jacobian。** 按 $`(a,b)`$ 分块，四块分别是：$`\partial h'_a/\partial h_a=I`$；$`\partial h'_a/\partial h_b=0`$；$`\partial h'_b/\partial h_a`$ 是包含 $`s,t`$ 导数的稠密块，记作 $`*`$；$`\partial h'_b/\partial h_b=\mathrm{diag}\,\exp(s(h_a))`$，因为 $`h'_b`$ 的第 $`j`$ 个分量只含 $`h_b`$ 的第 $`j`$ 个分量。
 
@@ -426,6 +473,8 @@ h_a=h'_a,\qquad h_b=\big(h'_b-t(h'_a)\big)\odot\exp\!\big(-s(h'_a)\big).
 **$`s,t`$ 本身不需要求逆。** 这是耦合层的关键：可逆性由“一半不动”的结构保证，网络可以任意复杂。用 $`\exp(s)`$ 而不是直接输出缩放系数，保证缩放恒正、层恒可逆。
 
 **直觉：** 以 $`h_a`$ 为条件，对 $`h_b`$ 做逐元素仿射变换。逐元素变换的体积变化只是各缩放系数的乘积。
+
+**算一个例子。** $`D=2,d=1`$，输入 $`h=(1,2)`$，假设网络在 $`h_a=1`$ 处输出 $`s=0.5,\ t=-1`$。正向：$`h'_b=2e^{0.5}-1=2.297`$。逆向：看到 $`h'_a=1`$，重算出同样的 $`s,t`$，$`h_b=(2.297+1)e^{-0.5}=2`$。log 行列式就是 $`0.5`$：面积放大 $`e^{0.5}=1.65`$ 倍。
 
 **放在哪个方向。** 正向和逆向的成本相同，耦合层当作 $`f_k`$ 还是 $`g_k`$ 都可以。Real NVP 把它放在归一化方向：$`h\mapsto h'`$ 是某一层 $`f_k`$，训练时一次前向就得到 $`z`$ 和 $`\sum_j s_j`$，采样时调用上面的逆映射。下面的代码和图都按这个方向写。
 
@@ -483,9 +532,9 @@ print(logdet.item(), torch.linalg.slogdet(J)[1].item(), (coupling_inverse(hp) - 
 
 ### 3.5 离散数据：均匀去量化
 
-**问题。** 流给出的是连续密度，而 8-bit 图像的像素是整数 $`x\in\{0,\ldots,255\}^D`$。直接在整数数据上最大化连续密度会退化：模型可以在每个整数点上放一个任意窄的尖峰，密度值任意高，似然没有上界（下图左格）。
+**问题。** 流给出的是连续密度，而 8-bit 图像的像素是整数 $`x\in\{0,\ldots,255\}^D`$。直接在整数数据上最大化连续密度会退化：模型可以在每个整数点上放一个任意窄的尖峰，密度值任意高，似然没有上界（下图左格）。一维时，宽 $`0.001`$ 的均匀尖峰高度是它所含概率的 1000 倍，log 密度白得 $`\log1000=6.9`$ nat，宽度再减半又多 $`0.69`$。
 
-**做法。** 给每个像素加均匀噪声，在连续数据 $`y=x+u`$、$`u\sim\mathrm{Uniform}[0,1)^D`$ 上训练。这叫均匀去量化（uniform dequantization）。
+**做法。** 给每个像素加均匀噪声，在连续数据 $`y=x+u`$、$`u\sim\mathrm{Uniform}[0,1)^D`$ 上训练（这里 $`u`$ 是噪声，不是扩散时间）。这叫均匀去量化（uniform dequantization）。
 
 **它在优化什么。** 一个连续模型 $`p_\theta`$ 自然诱导出一个离散模型：整数图像 $`x`$ 的概率是它所在单位格子里的密度积分，
 
@@ -501,13 +550,15 @@ P_\theta(x)=\int_{[0,1)^D}p_\theta(x+u)\,du=\mathbb E_{u}\big[p_\theta(x+u)\big]
 
 右边再对数据取期望，就是去量化数据上的平均连续 log 似然。所以**在去量化数据上训练连续模型，是在最大化离散对数似然的一个下界**。离散对数似然不超过 0（概率不超过 1），退化被排除。
 
+**算一个例子。** 一个像素，模型密度在某个格子的左半边是 $`0.9`$、右半边是 $`0.1`$。格子的离散概率是 $`0.5`$，log 是 $`-0.693`$；加噪后的平均 log 密度是 $`\tfrac12(\log0.9+\log0.1)=-1.204`$，确实更低。数字与 §2.1 的两值例子一样，因为结构一样；模型在格子内越平坦，下界越紧。
+
 ![左：直接在整数上拟合混合高斯，峰宽从 0.2 缩到 0.05 时峰高成倍升高。中：加均匀噪声后数据密度是阶梯状直方图，每格高度等于该像素值的离散概率；一个连续模型在格子 [3,4) 下的阴影面积是模型给像素值 3 的离散概率。右：平均对数似然随峰宽 s 的变化，原始整数数据上 s 趋于 0 时无界上升，去量化数据上始终不超过 -H(P)=-1.77 nat](../assets/book02-dequantization.png)
 
-右格的上限从哪来：去量化数据的密度是分段常数，每格高度 $`P(x)`$，它的微分熵等于离散熵 $`H(P)`$；由 §0.1，任何模型在这份数据上的平均 log 密度不超过 $`-H(P)`$。
+右格的上限从哪来：记 $`P(x)`$ 为像素值的真实离散分布，去量化数据的密度在每个单位格子里是常数 $`P(x)`$，所以它的微分熵 $`-\sum_x\int_0^1P(x)\log P(x)\,du=-\sum_xP(x)\log P(x)`$ 就是离散熵 $`H(P)`$；由 §0.1，任何模型在这份数据上的平均 log 密度不超过 $`-H(P)`$。
 
-**与 ELBO 是同一个结构。** 把 $`u`$ 看成潜变量、均匀分布看成 $`q(u\mid x)`$，上面的不等式就是 ELBO。均匀噪声是一个很粗的 $`q`$；把它换成一个学出来的 $`q(u\mid x)`$ 可以收紧下界，这是变分去量化（Flow++）。
+**与 ELBO 是同一个结构。** 把 $`u`$ 看成潜变量，对任意噪声分布 $`q(u\mid x)`$ 重复 §2.2，得到 $`\log P_\theta(x)\ge\mathbb E_{q(u\mid x)}[\log p_\theta(x+u)-\log q(u\mid x)]`$。均匀噪声的 $`\log q=0`$，就是上面的式子。把它换成一个学出来的 $`q(u\mid x)`$ 可以收紧下界，这是变分去量化（Flow++）。
 
-**bits/dim 的换算。** 模型常在缩放后的坐标上训练，例如 $`y'=(x+u)/256\in[0,1)^D`$。由 01 章的缩放公式，$`[0,256)`$ 坐标下的 log 密度是 $`\log p_{Y'}(y')-D\log256`$，所以
+**bits/dim 的换算。** 模型常在缩放后的坐标上训练，例如 $`y'=(x+u)/256\in[0,1)^D`$。$`[0,256)`$ 坐标 $`y=256y'`$ 把每一维拉长 256 倍，体积放大 $`256^D`$ 倍，密度除以同样的倍数：$`\log p_Y(y)=\log p_{Y'}(y')-D\log256`$。取负、除以 $`D\log2`$，
 
 ```math
 \text{bits/dim}=-\frac{\log p_{Y'}(y')-D\log 256}{D\log 2}=-\frac{\log_2p_{Y'}(y')}{D}+8 .
@@ -527,7 +578,7 @@ Real NVP 还做了一步 logit 变换把 $`[0,1)`$ 拉到整个实轴，这一�
 x_{t+h}=x_t+h\,v_\theta(x_t,t),
 ```
 
-$`h`$ 是很小的步长，$`v_\theta`$ 是任意网络。$`h`$ 足够小时这个映射接近恒等，自然可逆。令 $`h\to0`$、层数趋于无穷，得到常微分方程
+这就是一个残差层。从这里起 $`h`$ 是很小的时间步长（不再是 §3 的层状态），$`t`$ 是时间，$`v_\theta`$ 是任意网络。$`h`$ 足够小时这个映射接近恒等，自然可逆。令 $`h\to0`$、层数趋于无穷，得到常微分方程
 
 ```math
 \frac{dx_t}{dt}=v_\theta(x_t,t),\qquad x_t\big\vert_{t=0}=z,\quad z\sim p_0=\mathcal N(0,I),
@@ -539,7 +590,7 @@ $`v_\theta`$ 叫速度场。把轨迹在 $`t=1`$ 的状态记作 $`x`$，从 $`t
 
 ### 4.2 推导：瞬时变量替换
 
-**目标。** 沿一条轨迹 $`x_t`$，$`\log p_t(x_t)`$ 怎样随时间变化。
+**目标。** 沿一条轨迹 $`x_t`$，$`\log p_t(x_t)`$ 怎样随时间变化。计划是把 §3.1 的变量替换用在时长为 $`h`$ 的一小步上，看 $`h`$ 很小时行列式剩下什么，再除以 $`h`$ 取极限。
 
 **第一步：一小步的 Jacobian。** 记 $`A=\partial v_\theta(x_t,t)/\partial x`$（$`D\times D`$ 矩阵）。ODE 的解在一小步内满足 $`x_{t+h}=x_t+h\,v_\theta(x_t,t)+O(h^2)`$（对 $`t`$ 的 Taylor 展开）。两边对 $`x_t`$ 求导，$`v_\theta`$ 足够光滑时余项的导数仍是 $`O(h^2)`$，所以 $`x_t\mapsto x_{t+h}`$ 的 Jacobian 是
 
@@ -565,7 +616,9 @@ J_h=I+hA+O(h^2).
 \det J_h=1+h\,\mathrm{tr}(A)+O(h^2),\qquad\log\det J_h=h\,\mathrm{tr}(A)+O(h^2),
 ```
 
-第二式用了 $`\log(1+\epsilon)=\epsilon+O(\epsilon^2)`$。
+第二式用了 $`\log(1+r)=r+O(r^2)`$。
+
+用数字看一眼：$`A=\begin{pmatrix}1&2\\3&-0.5\end{pmatrix}`$，$`h=0.01`$。精确行列式是 $`1.01\times0.995-0.02\times0.03=1.00435`$，一阶近似是 $`1+0.01\times0.5=1.005`$，相差 $`6.5\times10^{-4}`$；$`h`$ 再缩小 10 倍，差距缩小 100 倍。几何上，对角元沿各轴拉伸，改变体积；非对角元在一阶上只造成倾斜，不改变体积。
 
 **第三步：代入离散变量替换。** $`h`$ 小时 $`\det J_h>0`$，映射可逆。把 $`x_t\mapsto x_{t+h}`$ 当作 §3.1 的生成映射 $`g`$，用第一种写法 $`\log p_\theta(x)=\log p_Z(z)-\log\lvert\det J_g(z)\rvert`$：
 
@@ -597,13 +650,15 @@ $`\mathrm{tr}(\partial v/\partial x)=\sum_i\partial v_i/\partial x_i`$ 就是速
 
 ### 4.3 两种视角：跟着粒子走与站在原地看
 
+06、07 章会频繁使用另一条密度方程，这一小节说明它与上面的公式是同一件事。
+
 上面的 $`\tfrac{d}{dt}`$ 是**沿轨迹**的导数：观察者跟着粒子 $`x_t`$ 移动。另一种问法是站在固定位置 $`x`$，看 $`p_t(x)`$ 怎样变。答案是连续性方程（continuity equation）
 
 ```math
 \frac{\partial p_t(x)}{\partial t}=-\nabla\cdot\big(p_t(x)\,v(x,t)\big),
 ```
 
-它说“某处密度的变化率等于概率流 $`p_tv`$ 的净流入”，是概率守恒的局部形式；[07 章](07-flow-matching.md)给出推导。两种视角等价。沿轨迹的全导数由链式法则展开为“固定位置的变化”加“位置移动带来的变化”：
+它说“某处密度的变化率等于概率流 $`p_tv`$ 的净流入”，是概率守恒的局部形式；[07 章](07-flow-matching.md)给出推导。两种视角等价。$`p_t(x_t)`$ 里时间出现两次：下标 $`t`$ 和位置 $`x_t`$。链式法则把两份变化相加，$`\tfrac{d}{dt}p_t(x_t)=\partial_tp_t+\sum_i\partial_ip_t\,\tfrac{dx_{t,i}}{dt}`$，而 $`\tfrac{dx_t}{dt}=v`$。再除以 $`p_t`$ 得到 log 的导数：
 
 ```math
 \frac{d}{dt}\log p_t(x_t)=\frac{\partial_tp_t+v\cdot\nabla p_t}{p_t}\bigg\vert_{x=x_t}.
@@ -614,6 +669,8 @@ $`\mathrm{tr}(\partial v/\partial x)=\sum_i\partial v_i/\partial x_i`$ 就是速
 ```math
 \frac{d}{dt}\log p_t(x_t)=\frac{-p_t\,\nabla\cdot v-v\cdot\nabla p_t+v\cdot\nabla p_t}{p_t}=-\nabla\cdot v .
 ```
+
+**算一个例子。** 一维 $`v(x)=x`$，$`p_0=\mathcal N(0,1)`$，$`t`$ 时刻的分布是 $`\mathcal N(0,e^{2t})`$，$`\log p_t(x)=-t-\tfrac12x^2e^{-2t}+\text{常数}`$。在 $`t=0`$、$`x=2`$ 处：站着不动的人看到 $`\partial_t\log p_t=-1+x^2=3`$，密度在上升，因为粒子正从中间涌过来；跟着粒子走的人还要加上位置移动的 $`v\,\partial_x\log p_t=2\times(-2)=-4`$，合计 $`-1=-\nabla\cdot v`$，密度在下降。
 
 熟悉流体模拟的读者可以这样记：连续性方程是 Euler 视角（固定网格），瞬时变量替换是 Lagrange 视角（跟随粒子）；不可压流 $`\nabla\cdot v=0`$ 对应密度沿轨迹不变，是 NICE 的体积保持层的连续版本。
 
@@ -632,7 +689,7 @@ $`\mathrm{tr}(\partial v/\partial x)=\sum_i\partial v_i/\partial x_i`$ 就是速
 c_0=\int_0^1\nabla\cdot v_\theta(x_t,t)\,dt .
 ```
 
-到达 $`t=0`$ 时状态就是 $`z`$，用高斯密度算 $`\log p_0(z)`$，再减去累积量：$`\log p_1(x)=\log p_0(z)-c_0`$。这一趟求解算出的就是 $`f_\theta(x)=z`$ 和 $`\log\lvert\det J_f(x)\rvert=-c_0`$。
+第二式：$`c_1-c_0=\int_0^1\tfrac{dc_t}{dt}\,dt=-\int_0^1\nabla\cdot v_\theta\,dt`$，代入 $`c_1=0`$ 即得。到达 $`t=0`$ 时状态就是 $`z`$，用高斯密度算 $`\log p_0(z)`$，再减去累积量：$`\log p_1(x)=\log p_0(z)-c_0`$。这一趟求解算出的就是 $`f_\theta(x)=z`$ 和 $`\log\lvert\det J_f(x)\rvert=-c_0`$。
 
 **代码。** `divergence` 对应 $`\nabla\cdot v=\sum_i\partial v_i/\partial x_i`$；`integral` 对应 $`c_0=\int_0^1\nabla\cdot v\,dt`$；`z` 是轨迹在 $`t=0`$ 的端点；`log_p1` 一行对应积分形式的公式。速度场取 $`v=ax`$ 以便和闭式比较。
 
@@ -663,13 +720,17 @@ print(log_p1, exact)
 
 **散度的成本。** 精确散度要 Jacobian 的 $`D`$ 个对角元，自动微分每次反传给出 Jacobian 的一行，共 $`D`$ 次反传；ODE 的每一步都要算一次。图像维度下不可行。
 
-**Hutchinson 迹估计。** 取随机向量 $`\varepsilon`$ 满足 $`\mathbb E[\varepsilon\varepsilon^\top]=I`$（标准高斯或 $`\pm1`$ 均可）。把二次型展开，用期望的线性性和 $`\mathbb E[\varepsilon_i\varepsilon_j]=\delta_{ij}`$：
+**Hutchinson 迹估计。** 目标是不逐个取对角元，也能得到它们的和。取随机向量 $`\varepsilon`$ 满足 $`\mathbb E[\varepsilon\varepsilon^\top]=I`$（标准高斯或 $`\pm1`$ 均可）。把二次型展开，用期望的线性性和 $`\mathbb E[\varepsilon_i\varepsilon_j]=\delta_{ij}`$：
 
 ```math
 \mathbb E\big[\varepsilon^\top A\,\varepsilon\big]=\sum_{i,j}A_{ij}\,\mathbb E[\varepsilon_i\varepsilon_j]=\sum_iA_{ii}=\mathrm{tr}(A).
 ```
 
-$`\varepsilon^\top A=\varepsilon^\top\partial v/\partial x`$ 是一次向量-Jacobian 乘积，即一次反传。于是每步的散度估计从 $`D`$ 次反传降到 1 次，估计无偏。FFJORD（2018）用它把 CNF 扩展到图像，速度场可以是不受结构限制的网络。
+$`\varepsilon^\top A=\varepsilon^\top\partial v/\partial x`$ 是一次向量-Jacobian 乘积，即一次反传。于是每步的散度估计从 $`D`$ 次反传降到 1 次，估计无偏。
+
+用 §4.2 那个 $`2\times2`$ 矩阵 $`A`$ 试一下：$`\varepsilon_i=\pm1`$ 时 $`\varepsilon^\top A\varepsilon=1-0.5+(2+3)\varepsilon_1\varepsilon_2`$，同号得 $`5.5`$，异号得 $`-4.5`$，平均正好是迹 $`0.5`$。对角项因 $`\varepsilon_i^2=1`$ 每次都在，非对角项正负相消；代价是单次估计的噪声。
+
+FFJORD（2018）用它把 CNF 扩展到图像，速度场可以是不受结构限制的网络。
 
 ```python
 A = torch.randn(D, D); eps = torch.randn(100000, D)
@@ -760,7 +821,7 @@ CNF 去掉了离散流的架构限制：速度场是任意网络，可逆性由 
 - 公式：$`\mathrm{tr}(A)=\mathbb E_\varepsilon[\varepsilon^\top A\varepsilon]`$。
 - 留下：训练仍然依赖 ODE 模拟，求值次数随训练增长；由 flow matching 的免模拟训练解决（07 章）。
 
-延伸（了解）：Rezende & Mohamed, *Variational Inference with Normalizing Flows*, ICML 2015, [arXiv:1505.05770](https://arxiv.org/abs/1505.05770)（“normalizing flow”一名的来源，用流增强 VAE 后验）；Ho et al., *Flow++*, ICML 2019, [arXiv:1902.00275](https://arxiv.org/abs/1902.00275)（变分去量化）；Rainforth et al., *Tighter Variational Bounds are Not Necessarily Better*, ICML 2018, [arXiv:1802.04537](https://arxiv.org/abs/1802.04537)（IWAE 的梯度信噪比）。
+延伸（了解）：Rezende & Mohamed, *Variational Inference with Normalizing Flows*, ICML 2015, [arXiv:1505.05770](https://arxiv.org/abs/1505.05770)（“normalizing flow”一名的来源，用流增强 VAE 后验）；Ho et al., *Flow++: Improving Flow-Based Generative Models with Variational Dequantization and Architecture Design*, ICML 2019, [arXiv:1902.00275](https://arxiv.org/abs/1902.00275)（变分去量化）；Rainforth et al., *Tighter Variational Bounds are Not Necessarily Better*, ICML 2018, [arXiv:1802.04537](https://arxiv.org/abs/1802.04537)（IWAE 的梯度信噪比）。
 
 ### 6.2 必读论文怎么读
 
@@ -957,18 +1018,7 @@ $`\tfrac{d}{dt}\log p_t(x_t)=0`$，每个粒子带着出发时的密度值移动
 
 六张图由 `scripts/figures/book02_figures.py` 生成（固定种子，CPU 数秒）；正文代码块的输出是在 PyTorch CPU 上按原样运行的结果。
 
-- Kingma & Welling, *Auto-Encoding Variational Bayes*, ICLR 2014, [arXiv:1312.6114](https://arxiv.org/abs/1312.6114)。
-- Dinh, Krueger & Bengio, *NICE: Non-linear Independent Components Estimation*, ICLR 2015 Workshop, [arXiv:1410.8516](https://arxiv.org/abs/1410.8516)。
-- Rezende & Mohamed, *Variational Inference with Normalizing Flows*, ICML 2015, [arXiv:1505.05770](https://arxiv.org/abs/1505.05770)。
-- Burda, Grosse & Salakhutdinov, *Importance Weighted Autoencoders*, ICLR 2016, [arXiv:1509.00519](https://arxiv.org/abs/1509.00519)。
-- Theis, van den Oord & Bethge, *A Note on the Evaluation of Generative Models*, ICLR 2016, [arXiv:1511.01844](https://arxiv.org/abs/1511.01844)。
-- van den Oord, Kalchbrenner & Kavukcuoglu, *Pixel Recurrent Neural Networks*, ICML 2016, [arXiv:1601.06759](https://arxiv.org/abs/1601.06759)。
-- Dinh, Sohl-Dickstein & Bengio, *Density Estimation using Real NVP*, ICLR 2017, [arXiv:1605.08803](https://arxiv.org/abs/1605.08803)。
-- Rainforth et al., *Tighter Variational Bounds are Not Necessarily Better*, ICML 2018, [arXiv:1802.04537](https://arxiv.org/abs/1802.04537)。
-- Chen, Rubanova, Bettencourt & Duvenaud, *Neural Ordinary Differential Equations*, NeurIPS 2018, [arXiv:1806.07366](https://arxiv.org/abs/1806.07366)。
-- Kingma & Dhariwal, *Glow: Generative Flow with Invertible 1×1 Convolutions*, NeurIPS 2018, [arXiv:1807.03039](https://arxiv.org/abs/1807.03039)。
-- Grathwohl et al., *FFJORD: Free-form Continuous Dynamics for Scalable Reversible Generative Models*, ICLR 2019, [arXiv:1810.01367](https://arxiv.org/abs/1810.01367)。
-- Ho et al., *Flow++: Improving Flow-Based Generative Models with Variational Dequantization and Architecture Design*, ICML 2019, [arXiv:1902.00275](https://arxiv.org/abs/1902.00275)。
+本章引用的 12 篇论文的作者、标题、会议与 arXiv 链接都列在[§6.1 谱系](#61-谱系)，其中 Rezende & Mohamed、Flow++、Rainforth et al. 在该节末尾的“延伸”一段。
 
 延伸阅读：自回归在学习到的离散 token 上的现状见 [ResTok 阅读卡](../readings/restok-image-ar-2026.md)；连续流与扩散的换算见[扩散与流的理论衔接](../readings/diffusion-flow-bridge.md)。
 

@@ -163,10 +163,11 @@ def saturation(path):
     d_fake = 1 / (1 + np.exp(theta[:, None] ** 2 / 2 + theta[:, None] * eps[None]))  # D*(theta+eps)
     sat = theta * d_fake.mean(1)                        # d/dtheta E log(1 - D*)
     ns = theta * (1 - d_fake).mean(1)                   # d/dtheta E[-log D*]
+    u = np.linspace(-12, 12, 240_001)                   # the table uses quadrature instead of samples
     for t in (1, 2, 4, 6):
-        i = int(round(t * 10))
-        print(f"[saturation] theta={t}: E D*(g(z))={d_fake[i].mean():.2e}  sat grad={sat[i]:.2e}  "
-              f"ns grad={ns[i]:.3f}  KL grad={theta[i]:.1f}")
+        d_mean = np.sum(normal_pdf(u, 0, 1) / (1 + np.exp(t ** 2 / 2 + t * u))) * (u[1] - u[0])
+        print(f"[saturation] theta={t}: E D*(g(z))={d_mean:.4f}  sat grad={t * d_mean:.4f}  "
+              f"ns grad={t * (1 - d_mean):.3f}  KL grad={t}")
     ax[2].plot(theta, sat, color=DATA, lw=2)
     ax[2].plot(theta, ns, color=ACCENT, lw=2)
     ax[2].plot(theta, theta, color=GREY, lw=1, ls="--", label="$\\nabla_\\theta D_{\\mathrm{KL}}(p_g\\Vert p_{\\mathrm{data}})=\\theta$")
@@ -180,6 +181,19 @@ def saturation(path):
 
 
 # --- §5 JS saturates, Wasserstein does not -----------------------------------------------
+def log10_js_gap(r):
+    """log10(log 2 - JS) for two unit-variance Gaussians r apart, summed in the log domain.
+
+    log 2 - JS = E softplus(-r^2/2 + r z), z ~ N(0,1); log 2 - js is pure rounding error for large r.
+    """
+    z = np.linspace(-r - 40, r + 40, 1_000_001)
+    a = -r * r / 2 + r * z
+    log_softplus = np.where(a < -30, a, np.log(np.logaddexp(0, np.maximum(a, -30))))
+    log_f = log_softplus - z * z / 2 - 0.5 * math.log(2 * math.pi)
+    peak = log_f.max()
+    return (peak + math.log(np.exp(log_f - peak).sum() * (z[1] - z[0]))) / math.log(10)
+
+
 def js_vs_wasserstein(path):
     grid = np.linspace(-6, 10, 160_001)
     dx = grid[1] - grid[0]
@@ -210,9 +224,11 @@ def js_vs_wasserstein(path):
         ax[1].plot(theta, js, color=color, lw=2, label=f"$s={s}$")
         if s in (0.3, 0.02):
             i1, i2 = 40, 80                              # theta = 1, 2
-            slope = (js[i2 + 1] - js[i2 - 1]) / (theta[i2 + 1] - theta[i2 - 1])
+            gap1, gap2, r, d = log10_js_gap(1 / s), log10_js_gap(2 / s), 2 / s, 1e-3
+            ratio = (10 ** (log10_js_gap(r - d) - gap2) - 10 ** (log10_js_gap(r + d) - gap2)) / (2 * d * s)
             print(f"[JS] s={s}: JS(theta=1)={js[i1]:.4f}  JS(theta=2)={js[i2]:.6f}  "
-                  f"log2-JS(2)={math.log(2) - js[i2]:.2e}  dJS/dtheta(2)={slope:.2e}")
+                  f"log10(log2-JS): theta=1 {gap1:.2f}, theta=2 {gap2:.2f}  "
+                  f"log10 dJS/dtheta(2)={gap2 + math.log10(ratio):.2f}")
     ax[1].axhline(math.log(2), color="k", lw=0.6, ls=":")
     ax[1].text(4, math.log(2) + 0.012, "$\\log 2$", ha="right", fontsize=9)
     ax[1].set(title="JS 散度：支撑一分开就贴在 $\\log2$ 上", xlabel="$\\theta$", ylim=(0, 0.78))
