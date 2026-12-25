@@ -1,6 +1,6 @@
 """2-D distillation experiment of docs/book/16-distribution-matching.md (trains teacher and four students).
 
-About three minutes on one CPU core.  Run from the repository root:
+About two minutes on one CPU core.  Run from the repository root:
 
     OMP_NUM_THREADS=1 .venv/bin/python scripts/figures/book16_distill.py --outdir docs/assets
 """
@@ -34,6 +34,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--outdir", default="docs/assets")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--lr-g", type=float, default=3e-4, help="student learning rate")
     args = ap.parse_args()
     torch.set_num_threads(1)
     torch.manual_seed(0)
@@ -47,7 +48,7 @@ if __name__ == "__main__":
     panels = [("教师（100 步 ODE）", ref)]
     for name, kw in RUNS:
         torch.manual_seed(args.seed)
-        gen, _ = T.distill(teacher, 3000, start=(1.4, 0.0), scale=0.1, lr_g=3e-4, pairs=pairs, **kw)
+        gen, _ = T.distill(teacher, 3000, start=(1.4, 0.0), scale=0.1, lr_g=args.lr_g, pairs=pairs, **kw)
         x = gen(z).detach()
         print(name, T.metrics(x), "mean", x.mean(0).numpy().round(3), "std", x.std(0).numpy().round(3), flush=True)
         panels.append((name, x))
