@@ -10,7 +10,7 @@ exact denoiser E[x_0 | x_u] is a softmax-weighted average (no network, no traini
 * per-frame denoiser : average over the P bumps, weights from one noisy frame (an image model).
 
 Writes book17-spacetime.png and book17-noise-levers.png and prints every number quoted in §2.
-CPU only, about 20 seconds, fixed seeds.
+CPU only, one to two minutes on one thread, fixed seeds.
 """
 import argparse
 from pathlib import Path

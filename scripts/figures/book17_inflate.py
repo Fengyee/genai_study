@@ -9,7 +9,9 @@ along the frame axis is added on a residual branch:
     x0_hat = image_model(x_u) + W_out * temporal(x_u, image_model(x_u), u)
 
 Two runs differ only in the initialisation of W_out (zero vs PyTorch default).
-Writes book17-inflate.png and prints the numbers quoted in §4. CPU only, about 40 seconds.
+The loss curves are measured on one fixed held-out batch, so step 0 of the zero-initialised run
+equals the image model's loss exactly.
+Writes book17-inflate.png and prints the numbers quoted in §4. CPU only, about two minutes on one thread.
 """
 import argparse
 from pathlib import Path
@@ -83,11 +85,22 @@ def sample(model, eps, steps=50):
     return x
 
 
-def train(model, steps):
+EVAL_STEPS = {0, 1, 2, 3, 4, 6, 8, 11, 15, 20, 28, 40, 55, 75, 100, 140, 200, 280, 400, 550,
+              700, 850, 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 3000}
+
+
+@torch.no_grad()
+def held_out_loss(model, x0, u, x, x_img):
+    return ((x_img + model(x, x_img, u) - x0) ** 2).mean().item()
+
+
+def train(model, steps, held_out):
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
     gen = torch.Generator().manual_seed(1)
-    losses, first_grad = [], None
+    curve, first_grad = [], None                                       # curve: (step, held-out loss)
     for step in range(steps):
+        if step in EVAL_STEPS:
+            curve.append((step, held_out_loss(model, *held_out)))
         x0, u, x = batch(gen, 256)
         x_img = image_model(x, u)
         loss = ((x_img + model(x, x_img, u) - x0) ** 2).mean()
@@ -95,8 +108,8 @@ def train(model, steps):
         if step == 0:
             first_grad = (model.out.weight.grad.norm().item(), model.inp.weight.grad.norm().item())
         opt.step()
-        losses.append(loss.item())
-    return np.array(losses), first_grad
+    curve.append((steps, held_out_loss(model, *held_out)))
+    return np.array(curve), first_grad
 
 
 def main():
@@ -106,16 +119,17 @@ def main():
     args = ap.parse_args()
     met = lambda x: toy.metrics(x.numpy(), BUMPS_NP, VEL)
 
-    x0, u, x = batch(torch.Generator().manual_seed(123), 20000)
+    x0, u, x = batch(torch.Generator().manual_seed(123), 4000)
     with torch.no_grad():
-        l_img = ((image_model(x, u) - x0) ** 2).mean().item()
+        held_out = (x0, u, x, image_model(x, u))
+        l_img = ((held_out[3] - x0) ** 2).mean().item()
         l_joint = ((joint_oracle(x, u) - x0) ** 2).mean().item()
     print(f"F={F} P={P} M={len(VIDEOS)}; per-frame optimum {l_img:.4f}, joint optimum {l_joint:.4f}")
 
     eps = torch.randn(1000, F, P, generator=torch.Generator().manual_seed(7))
     s = met(sample(None, eps))
     print(f"image model alone: frame_rmse={s['frame_rmse']:.3f} valid={s['valid']:.3f}")
-    runs, w = {}, 50
+    runs = {}
     for name, zero in [("zero", True), ("random", False)]:
         torch.manual_seed(0)
         model = TemporalModule(zero_init=zero)
@@ -123,27 +137,26 @@ def main():
             branch0 = model(x[:2000], image_model(x[:2000], u[:2000]), u[:2000]).abs().max().item()
         init_samples = sample(model, eps)
         s0 = met(init_samples)
-        losses, g = train(model, args.steps)
+        curve, g = train(model, args.steps, held_out)
         trained_samples = sample(model, eps)
         s1 = met(trained_samples)
-        smooth = np.convolve(losses, np.ones(w) / w, "valid")
-        back = int(np.argmax(smooth < l_img))
-        print(f"{name:6s} init: max|branch|={branch0:.3f} loss[0]={losses[0]:.4f} "
-              f"|dL/dW_out|={g[0]:.3f} |dL/dW_in|={g[1]:.4f} final={losses[-200:].mean():.4f} "
-              f"{w}-step mean below image-model loss from step {back}")
+        back = int(curve[np.argmax(curve[:, 1] < l_img), 0])
+        print(f"{name:6s} init: max|branch|={branch0:.3f} loss[0]={curve[0, 1]:.4f} "
+              f"|dL/dW_out|={g[0]:.3f} |dL/dW_in|={g[1]:.4f} final={curve[-1, 1]:.4f} "
+              f"below image-model loss from evaluated step {back}")
         print(f"       step 0 samples: frame_rmse={s0['frame_rmse']:.3f} valid={s0['valid']:.3f} | "
               f"trained: frame_rmse={s1['frame_rmse']:.3f} valid={s1['valid']:.3f}")
-        runs[name] = (smooth, init_samples[0].numpy(), trained_samples[0].numpy())
+        runs[name] = (curve, init_samples[0].numpy(), trained_samples[0].numpy())
 
     fig = plt.figure(figsize=(12.0, 3.5), layout="constrained")
     gs = fig.add_gridspec(1, 5, width_ratios=[2.4, 1, 1, 1, 1])
     ax = fig.add_subplot(gs[0])
     for name, color in [("zero", BLUE), ("random", ORANGE)]:
-        ax.plot(np.arange(len(runs[name][0])) + 1, runs[name][0], color=color, label=f"{name} init of $W_{{out}}$")
+        ax.plot(runs[name][0][:, 0], runs[name][0][:, 1], "o-", ms=3, color=color, label=f"{name} init of $W_{{out}}$")
     ax.axhline(l_img, color=GRAY, ls="--", label="frozen image model alone")
     ax.axhline(l_joint, color=GREEN, ls=":", label="exact joint denoiser")
-    ax.set_xscale("log"); ax.set_yscale("log")
-    ax.set_xlabel(f"training step ({w}-step running mean)"); ax.set_ylabel(r"video denoising loss (MSE on $x_0$)")
+    ax.set_xscale("symlog", linthresh=1); ax.set_xlim(-0.05, args.steps * 1.2); ax.set_ylim(0.1, 0.6)
+    ax.set_xlabel("training step"); ax.set_ylabel(r"held-out video denoising loss (MSE on $x_0$)")
     titles = ["zero init, step 0", "random init, step 0", "zero init, trained", "random init, trained"]
     imgs = [runs["zero"][1], runs["random"][1], runs["zero"][2], runs["random"][2]]
     for i, (t, im) in enumerate(zip(titles, imgs)):
