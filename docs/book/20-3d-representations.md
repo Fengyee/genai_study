@@ -369,7 +369,7 @@ P^{xy}\to P^{xy}+g_1(x)-g_2(y),\qquad P^{xz}\to P^{xz}-g_1(x)+g_3(z),\qquad P^{y
 
 前两格的三平面差别极大，解码出的场却逐点相同（最大差 $`2\times10^{-15}`$）。只用渲染损失去拟合，优化器落在哪一个，取决于初始化。
 
-对重建，这无所谓。对生成，这意味着训练集里的“图像”带着毫无意义的随机条纹，扩散模型得花力气去学它们。NFD（Triplane Diffusion，2022 年）的做法是拟合时加总变差（total variation，TV）正则，惩罚相邻像素之差，在所有等价解里挑最平滑的那个；再加 L2 正则压住 TV 看不见的常数平移。上图标题里的 TV 取相邻像素差的平方平均，平滑解是 0.040，带条纹的是 5.98。这两项正则的主要作用不在渲染质量，而在**把多对一尽量变成一对一**。
+对重建，这无所谓。对生成，这意味着训练集里的“图像”带着毫无意义的随机条纹，扩散模型得花力气去学它们。NFD（Triplane Diffusion，2022 年）的做法是拟合时加总变差（total variation，TV）正则，惩罚相邻像素之差，在所有等价解里挑最平滑的那个；再加 L2 正则压住离群值，因为训练扩散前要把特征归一化到 $`[-1,1]`$；它也顺带消掉 TV 看不见的常数平移。上图标题里的 TV 取相邻像素差的平方平均，平滑解是 0.040，带条纹的是 5.98。论文发现，不加正则时拟合出的形状照样干净，坏的是扩散模型生成的样本。用本节的话说，这两项正则的作用是**把多对一尽量变成一对一**。
 
 ### 4.4 EG3D：只有 2D 照片，也能学出 3D 分布
 
@@ -383,7 +383,7 @@ EG3D（2021 年底）回答的是：没有任何 3D 数据，只有一堆单张�
 \min_\theta\max_D\ \mathbb E_{(x,\xi)\sim p_{\mathrm{data}}}\big[\log D(x,\xi)\big]+\mathbb E_{z,\xi}\big[\log\big(1-D(R(g_\theta(z),\xi),\xi)\big)\big].
 ```
 
-损失里没有一项提到“多视角一致”。一致性来自**结构**：同一个 $`z`$ 只产生一个 $`\vartheta`$，不管从哪看，看到的都是同一个东西。判别器只需要保证每个视角的图都像真的。为了让正面、侧面都像真的，$`\vartheta`$ 最省事的办法就是长成真的 3D。
+（实现用非饱和形式，见 03 章 §4。）损失里没有一项提到“多视角一致”。一致性来自**结构**：同一个 $`z`$ 只产生一个 $`\vartheta`$，不管从哪看，看到的都是同一个东西。判别器只需要保证每个视角的图都像真的。为了让正面、侧面都像真的，$`\vartheta`$ 最省事的办法就是长成真的 3D。
 
 这个论证也交代了失效的情形：如果训练照片几乎全是正脸，侧面没有约束，生成一个浮雕也能骗过判别器。论文报告过类似的退化：生成器若总能知道渲染用的相机，就会学出一块永远朝向镜头的 2D 广告牌；作者在训练中以 50% 的概率换掉告诉生成器的相机，来堵住这条捷径。相机分布 $`p(\xi)`$ 的覆盖范围决定了 3D 学得多好。
 
@@ -610,7 +610,7 @@ D^*(\Pi y)=\frac{\int\vartheta_0\,p(\Pi y\mid\vartheta_0)\,p(\vartheta_0)\,\math
 | 22 LGM、pixelSplat | 像素对齐的高斯 | U-Net 或 Transformer 一次前向 | 像素给出个数与顺序；渲染快，能用高分辨率图像监督 |
 | [23](23-native-3d-4d.md) Point-E | 点云 | 扩散 | 集合加等变网络，§6.3 |
 | 23 Shap-E | 隐式函数的参数（经编码器） | 扩散 | 编码器给出一致的写法，绕开权重对称性 |
-| 23 3DShape2VecSet、CLAY | 固定个数的潜向量集合，解码为占据场或 SDF | 潜空间扩散 | 标量只有约一万个；编码器给出写法，最后做 marching cubes |
+| 23 3DShape2VecSet、CLAY | 潜向量集合，解码为占据场 | 潜空间扩散 | 标量只有约 1.6 万（$`512\times32`$）到 13 万个（CLAY，$`2048\times64`$）；编码器给出写法，最后做 marching cubes |
 | 23 TRELLIS | 稀疏体素上的潜变量，解码为高斯、辐射场或网格 | 两阶段 flow | 稀疏解决 $`N^3`$，坐标解决无序，解码器兼顾多种用途 |
 
 一条简单的选择规则：
@@ -645,11 +645,11 @@ D^*(\Pi y)=\frac{\int\vartheta_0\,p(\Pi y\mid\vartheta_0)\,p(\vartheta_0)\,\math
 
 ### 必读论文怎么读
 
-**NeRF。** 先读 Volume Rendering with Radiance Fields 一节，对照本章 §2：论文的 $`\sigma,\delta_i,\alpha_i`$ 是本章的 $`\varsigma,\Delta_i,a_i`$，积分变量 $`t`$ 是本章的 $`l`$。再读 Optimizing a Neural Radiance Field 一节里的分层采样，确认粗网络的权重怎样归一化成分布。位置编码部分你已熟悉，可以快读。对比实验的表格可先跳过。
+**NeRF。** 先读第 4 节（Volume Rendering with Radiance Fields），式 (1) 是积分，式 (3) 是求和，对照本章 §2：论文的 $`\sigma,\delta_i,\alpha_i`$ 是本章的 $`\varsigma,\Delta_i,a_i`$，积分变量 $`t`$ 是本章的 $`l`$。再读 5.2 节的分层采样，看式 (5) 的粗网络权重怎样归一化成分布。5.1 节的位置编码（式 (4)）你已熟悉，可以快读。第 6 节的对比表格可先跳过。
 
-**3D Gaussian Splatting。** 先读 Differentiable 3D Gaussian Splatting 一节，拿到协方差的分解与投影；论文的 $`R,S`$ 是本章的 $`Q,\mathrm{diag}(\mathbf s)`$。接着读 Optimization with Adaptive Density Control，弄清克隆与分裂各在什么条件下触发、为什么定期把不透明度调低。Fast Differentiable Rasterizer 一节第一遍只看流程，写 CUDA 时再回来。附录里的四元数求导可跳过。
+**3D Gaussian Splatting。** 先读第 4 节，拿到协方差的投影（式 (5)）与分解（式 (6)）；论文的 $`R,S`$ 是本章的 $`Q,\mathrm{diag}(\mathbf s)`$。接着读 5.2 节与图 4，弄清克隆与分裂各在什么条件下触发，以及为什么每 3000 步把不透明度压到接近 0（清理相机附近的浮雾）。第 6 节的光栅化器第一遍只看流程，写 CUDA 时再回来。附录 A 的四元数求导可跳过。
 
-**EG3D。** 先读三平面表示那一节，对照本章 §4.1，留意它与显式体素、纯 MLP 的比较。再读生成框架部分，重点是双判别与相机条件的作用。最后看关于姿态与外观相关性的讨论（例如照片里正脸更常微笑），它说明相机条件为什么也要给生成器。StyleGAN2 的细节可回到 03 章。
+**EG3D。** 先读第 3 节的三平面，对照本章 §4.1，留意它与稠密体素、纯 MLP 的比较（图 3、表 1）。再读第 4 节的生成框架，重点是 4.3 节的双判别与判别器的相机条件。最后看 4.4 节关于姿态与外观相关性的讨论（例如照片里正脸更常微笑，补充材料 1.1 节），它说明相机条件为什么也要给生成器。StyleGAN2 的细节可回到 03 章。
 
 ## 9. 练习
 
@@ -729,7 +729,7 @@ D^*(\Pi y)=\frac{\int\vartheta_0\,p(\Pi y\mid\vartheta_0)\,p(\vartheta_0)\,\math
 - Wang 等，*NeuS*，NeurIPS 2021，[arXiv:2106.10689](https://arxiv.org/abs/2106.10689)；Yariv 等，*Volume Rendering of Neural Implicit Surfaces*（VolSDF），NeurIPS 2021，[arXiv:2106.12052](https://arxiv.org/abs/2106.12052)。
 - Müller 等，*Instant Neural Graphics Primitives with a Multiresolution Hash Encoding*，SIGGRAPH 2022，[arXiv:2201.05989](https://arxiv.org/abs/2201.05989)。
 - Shen 等，*Deep Marching Tetrahedra*，NeurIPS 2021，[arXiv:2111.04276](https://arxiv.org/abs/2111.04276)；*Flexible Isosurface Extraction for Gradient-Based Mesh Optimization*（FlexiCubes），SIGGRAPH 2023，[arXiv:2308.05371](https://arxiv.org/abs/2308.05371)。
-- Lorensen 与 Cline，*Marching Cubes: A High Resolution 3D Surface Construction Algorithm*，SIGGRAPH 1987；Zwicker 等，*Surface Splatting*，SIGGRAPH 2001。
+- Lorensen 与 Cline，*Marching Cubes: A High Resolution 3D Surface Construction Algorithm*，SIGGRAPH 1987；Zwicker 等，*EWA Volume Splatting*，IEEE Visualization 2001（3DGS 投影公式的出处）；Zwicker 等，*Surface Splatting*，SIGGRAPH 2001。
 - Shue 等，*3D Neural Field Generation using Triplane Diffusion*（NFD），CVPR 2023，[arXiv:2211.16677](https://arxiv.org/abs/2211.16677)；*Rodin*，[arXiv:2212.06135](https://arxiv.org/abs/2212.06135)；Erkoç 等，*HyperDiffusion*，ICCV 2023，[arXiv:2303.17015](https://arxiv.org/abs/2303.17015)；Zhang 等，*GaussianCube*，2024，[arXiv:2403.19655](https://arxiv.org/abs/2403.19655)。
 - Park 等，*DeepSDF*，CVPR 2019，[arXiv:1901.05103](https://arxiv.org/abs/1901.05103)；Mescheder 等，*Occupancy Networks*，CVPR 2019；Peng 等，*Convolutional Occupancy Networks*，ECCV 2020，[arXiv:2003.04618](https://arxiv.org/abs/2003.04618)；Schwarz 等，*GRAF*，NeurIPS 2020，[arXiv:2007.02442](https://arxiv.org/abs/2007.02442)；Chan 等，*pi-GAN*，[arXiv:2012.00926](https://arxiv.org/abs/2012.00926)；Huang 等，*2D Gaussian Splatting*，2024，[arXiv:2403.17888](https://arxiv.org/abs/2403.17888)。
 - §6.4、§7 引用的后续方法见 22、23 章来源。
