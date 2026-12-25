@@ -278,7 +278,7 @@ def fig_uncertainty(path):
     for i, v in enumerate(vals):
         ax[2].text(i, v + 0.003, f"{v:.4f}", ha="center")
     ax[2].axhline(0.5, color="k", ls="--", lw=1)
-    ax[2].text(-0.42, 0.512, "虚线：下界 1/2", fontsize=9)
+    ax[2].text(0.02, 0.96, "虚线：下界 1/2", fontsize=9, transform=ax[2].transAxes, va="top")
     ax[2].set(ylim=(0.45, 0.57), title="Δx·Δω（方窗为无穷大，未画）")
     save(fig, path)
 

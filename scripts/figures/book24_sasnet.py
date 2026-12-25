@@ -1,4 +1,4 @@
-"""Toy comparison for docs/book/24-signal-frequency.md, section 8: a SIREN-style network with a frozen
+"""Toy comparison for docs/book/24-signal-frequency.md, section 9: a SIREN-style network with a frozen
 frequency embedding, with and without spatial masks.
 
 This is a simplified re-implementation for teaching: the masks come from a small dense multi-resolution
