@@ -1,0 +1,17 @@
+{
+  "name": "genai-study-pdf",
+  "private": true,
+  "type": "module",
+  "description": "Compile docs/book into one PDF (Markdown -> HTML + KaTeX -> Chromium)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "highlight.js": "11.10.0",
+    "katex": "0.16.11",
+    "markdown-it": "14.1.0",
+    "mermaid": "11.4.0",
+    "pdf-lib": "1.17.1",
+    "playwright": "1.63.0"
+  }
+}

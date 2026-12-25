@@ -1,32 +1,49 @@
-# GenAI Study · 从概率建模到图像与视频生成
+# GenAI Study · 从概率建模到图像、视频与 3D 生成
 
-[第一次运行](#第一次成功运行) · [完整路线](docs/learning-path.md) · [课程自测](docs/self-assessment.md) · [实测证据](records/measurements/README.md)
+[全书目录](#全书目录) · [怎么读](docs/book/00-introduction.md) · [学习路线](docs/learning-path.md) · [编译 PDF](#编译成-pdf) · [第一次运行](#第一次成功运行)
 
-给熟练使用 PyTorch、有研究经验但尚未系统学习生成式 AI 的 CS master / PhD：用清楚的假设、可核对的推导和能在 CPU 上跑通的小实验建立基础，再进入图像与视频生成研究。
+一本面向 CS 研究生的中文教科书：熟悉 PyTorch、接触过生成模型但没有系统掌握，读完能从第一性原理推导主线方法，并把新论文放进谱系里。全书只讲一个故事——**把一个简单分布运输到数据分布**。每章都有大白话开场、逐步推导、图、十几行代码、论文谱系、带答案的练习和“回想骨架”。
 
-**当前版本**：11个学习单元，涵盖二维DDPM / Flow Matching、小图像生成与引导、视频时序诊断，以及可选的SD1.4图像推理和SVD视频运行/失败分析。基础实验在CPU上使用程序构造数据；可选实践共用独立依赖环境，分别下载约5.11GiB和8.40GiB模型文件。各路径均无需付费API。自然图像/视频训练、发布尺寸的视频质量基线和前沿综述继续按[backlog](records/BACKLOG.md)推进。
+## 全书目录
 
-## 我适合从哪里开始？
+| 部分 | 章节 |
+| --- | --- |
+| 导论 | [00 导论与全书地图](docs/book/00-introduction.md) |
+| 一 · 基础 | [01 概率工具](docs/book/01-probability-tools.md) · [02 似然模型](docs/book/02-likelihood-models.md) · [03 GAN 与对抗训练](docs/book/03-gans.md) |
+| 二 · 扩散与流 | [04 Score 与 Langevin](docs/book/04-score-langevin.md) · [05 DDPM](docs/book/05-ddpm.md) · [06 SDE 与概率流 ODE](docs/book/06-sde-probability-flow.md) · [07 Flow matching](docs/book/07-flow-matching.md) · [08 参数化与加权](docs/book/08-parameterization-weighting.md) · [09 采样器](docs/book/09-samplers.md) · [10 条件与引导](docs/book/10-conditioning-guidance.md) |
+| 三 · 表示与架构 | [11 潜空间与 tokenizer](docs/book/11-latent-tokenizers.md) · [12 U-Net 到 DiT](docs/book/12-architectures.md) · [13 高分辨率与效率](docs/book/13-high-resolution-efficiency.md) · [14 评价](docs/book/14-evaluation.md) |
+| 四 · 少步生成 | [15 轨迹蒸馏与一致性模型](docs/book/15-trajectory-distillation.md) · [16 分布匹配与对抗蒸馏](docs/book/16-distribution-matching.md) |
+| 五 · 视频 | [17 视频扩散基础](docs/book/17-video-diffusion.md) · [18 视频 DiT](docs/book/18-video-dit.md) |
+| 六 · 离散与自回归 | [19 自回归、掩码与离散生成](docs/book/19-discrete-autoregressive.md) |
+| 七 · 3D | [20 3D 表示](docs/book/20-3d-representations.md) · [21 Score distillation](docs/book/21-score-distillation.md) · [22 多视角与前馈重建](docs/book/22-multiview-reconstruction.md) · [23 原生 3D 与 4D](docs/book/23-native-3d-4d.md) |
+| 八 · 专题 | [24 信号视角](docs/book/24-signal-frequency.md) · [25 高效高分辨率生成](docs/book/25-efficient-high-resolution.md) · [26 世界模型与生成系统](docs/book/26-world-models.md) |
+| 九 · 研究 | [27 进入研究](docs/book/27-research.md) |
 
-| 你的情况 | 路线 | 完成标志 |
-| --- | --- | --- |
-| 第一次接触生成建模 | [00 基础](docs/chapters/00-foundations.md) → [01 生成模型](docs/chapters/01-generative-models.md) | 能区分密度、采样、条件建模与评价 |
-| 想理解扩散和流模型 | [02 扩散](docs/chapters/02-diffusion.md) → [03 Flow Matching](docs/chapters/03-flow-matching.md) | 推导核心训练目标，跑通并解释二维实验 |
-| 准备研究图像/视频 | 按[完整路线](docs/learning-path.md#主线与依赖)完成基础、评价与实践 → [04 研究路线](docs/chapters/04-image-video-roadmap.md) | 能选定一个有假设、基线和评价协议的问题 |
+章节设计与分级论文清单见[内容框架](docs/curriculum.md)，符号见[符号表](docs/notation.md)，查词见[中英术语索引](docs/glossary.md)。
 
-图像方向可从 [07 CPU 图像生成实验](docs/chapters/07-image-flow-lab.md) 学习 BCHW、卷积与类别条件，再用保存的 checkpoint 比较 Euler 采样步数。默认训练 1500 步，运行成本与结果分析见 [图像实测](docs/image-experiment-report.md)。
+## 动手实践
 
-接着通过 [08 条件丢弃与引导](docs/chapters/08-image-guidance-lab.md) 训练空条件分支，在相同噪声上比较引导强度、条件响应、数值范围与计算成本。
+书里的代码都能在 CPU 上几分钟内跑完。成套的实验在下面这些页面，和对应章节配合使用：
 
-希望亲手生成自然图像时，完成潜空间与条件基础后进入 [09 预训练图像实践](docs/chapters/09-pretrained-image-lab.md)。固定权重、文本、初始噪声和 DDIM 配置，运行 CPU 推理并比较引导强度；先对照[实测报告](docs/pretrained-image-report.md)安排下载、内存和时间。 [属性与关系案例](docs/sd14-attributes-layout.md)展示八个固定请求的全部原图，练习逐项评价与观察分歧记录。
+| 实践 | 配合章节 |
+| --- | --- |
+| [二维 DDPM / flow 实验](docs/experiment-report.md)（命令见[第一次运行](#第一次成功运行)） | 05、07、09 |
+| [CPU 图像生成](docs/chapters/07-image-flow-lab.md)、[条件丢弃与引导](docs/chapters/08-image-guidance-lab.md) | 09、10、12 |
+| [预训练图像 SD1.4](docs/chapters/09-pretrained-image-lab.md)（另需约 5.11 GiB 权重） | 10、11 |
+| [视频时序反例](docs/chapters/06-video-temporal-lab.md)、[SVD 运行与失败分析](docs/chapters/10-pretrained-video-lab.md)（另需约 8.40 GiB 权重） | 17 |
+| [高效 attention](docs/chapters/11-efficient-attention.md) | 13、25 |
 
-图像/视频读者还可直接运行 [06 视频时序实验](docs/chapters/06-video-temporal-lab.md)，观察帧集合相同而时间顺序错误的反例。
+读完一段后可用[课程自测](docs/self-assessment.md)定位薄弱处。
 
-想把预训练接口延伸到视频，可读[10 SVD运行与失败分析](docs/chapters/10-pretrained-video-lab.md)。低分辨率14帧/25步在本机完整运行约16.8分钟、峰值11.21GiB，输出存在严重形变；[报告](docs/pretrained-video-report.md)保留全部帧、官方API对照和后续诊断问题。
+## 编译成 PDF
 
-完整的先修图、实践任务与时间预算见 [学习路线](docs/learning-path.md)。遇到新词可查 [中英术语索引](docs/glossary.md)，再沿具体章节链接阅读推导；全局 [符号约定](docs/notation.md) 与 [来源核验](SOURCES.md) 帮助跨章核对。
+需要 Node.js 20+、Chromium 和中文字体（Noto Serif CJK SC 与 Noto Sans CJK SC；macOS 用系统自带的宋体与苹方）：
 
-读完一段路线后，用[13题课程自测](docs/self-assessment.md)定位下一步：先独立作答，再展开提示和参考答案，按具体通过判据回到对应章节。
+```bash
+cd scripts/pdf && npm ci && npx playwright install chromium && node build.mjs
+```
+
+输出在 `artifacts/pdf/genai-study-book.pdf`，带可点击的目录、书签与跨章链接。只编译部分章节用 `node build.mjs --only 05,07`。
 
 ## 第一次成功运行
 
@@ -55,13 +72,13 @@ python -m genai_study.experiment --method ddpm --steps 5000 --output artifacts/f
 bash scripts/quality.sh
 ```
 
-脚本检查公式性质、文档链接，直接执行19个已审查的CPU教学代码块，并运行二维生成、图像生成和视频时序反例。短 smoke 用于检查程序路径；训练质量由完整实验评估。第 03、07 章提供固定 checkpoint 和初始噪声的求解器步数实验。完整实验按 seed 固定 CPU 随机性；跨 PyTorch/平台的位级一致性仍需另行验证。随机种子、多次评估和教学指标解释见 [实验说明](examples/README.md)。
+脚本检查公式性质、文档链接，直接执行19个已审查的CPU教学代码块，并运行二维生成、图像生成和视频时序反例。短 smoke 用于检查程序路径；训练质量由完整实验评估。二维实验与 07 图像实践提供固定 checkpoint 和初始噪声的求解器步数实验。完整实验按 seed 固定 CPU 随机性；跨 PyTorch/平台的位级一致性仍需另行验证。随机种子、多次评估和教学指标解释见 [实验说明](examples/README.md)。
 
 恢复后的CPU实例已跑通首次训练与求解器路径；四条命令的实际成本、配置及固定checkpoint后的微小浮点差异见[恢复实例核验](docs/experiment-report.md#恢复实例后的首次路径与浮点差异)。
 
-## 专题阅读
+## 阅读卡
 
-完成相关基础与实践后，按研究问题选择阅读卡。各卡固定原始论文、官方实现或模型版本，并列出可以独立核对的公式与接口。
+每张卡精读一个专题，是对应章节的延伸阅读。各卡固定原始论文、官方实现或模型版本，并列出可以独立核对的公式与接口。
 
 | 方向 | 入口与重点 |
 | --- | --- |
@@ -80,15 +97,8 @@ bash scripts/quality.sh
 | 离散图像生成 | [ResTok 2026](docs/readings/restok-image-ar-2026.md)：128个token、9轮采样与分组条件独立 |
 | 音画联合生成 | [LTX-2 2026](docs/readings/ltx2-video-audio-2026.md)：联合分布、双流条件与两阶段采样成本 |
 
-## 实验覆盖范围与运行问题
-
-- 二维八高斯用于检查训练目标、采样算法与分布诊断；图像与视频质量需要对应的数据和评价协议。
-- 07/08学习受控圆盘/方形分布，09使用自然图像模型，10实测预训练图生视频的低分辨率运行与失败案例；06以合成序列检查时序指标。各实践明确自己的数据与适用范围。
-- 首次安装失败：检查 Python 版本与网络允许的 `pypi.org`、`files.pythonhosted.org`、`download.pytorch.org` 和 `download-r2.pytorch.org`；修复网络后保留 TLS 与 hash 校验重试。
-- CPU 很慢：二维/图形训练使用`--threads 1`，先降低`--steps`与`--samples`确认路径，再恢复完整训练预算。09的预训练入口使用2步、256×256的smoke配置，具体命令与成本见该章。
-
 ## 参与和维护
 
-优先解决读者真正遇到的问题。贡献方法见 [CONTRIBUTING.md](CONTRIBUTING.md)，当前检查点见 [执行记录](records/PROGRESS.md)，待办见 [质量 backlog](records/BACKLOG.md)。每小时检查的定义和实际部署边界见 [自动化说明](docs/automation.md)。
+贡献方法见 [CONTRIBUTING.md](CONTRIBUTING.md)，写作标准见[内容准则](docs/content-guide.md)，当前进度见[全书状态](records/book-status.md)。
 
-原创代码和文档使用 [Apache-2.0](LICENSE)，外部模型、许可副本及生成示例的来源见 [SOURCES.md](SOURCES.md)。欢迎通过 issue 提供可复现问题、通过 PR 补充推导和实验。如果这些材料帮助你完成学习或实验，欢迎推荐给同学和研究伙伴。
+原创代码和文档使用 [Apache-2.0](LICENSE)，外部模型、许可副本及生成示例的来源见 [SOURCES.md](SOURCES.md)。

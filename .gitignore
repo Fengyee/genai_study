@@ -9,3 +9,4 @@ artifacts/
 *.log
 build/
 dist/
+node_modules/
