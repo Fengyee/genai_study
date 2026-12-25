@@ -61,7 +61,7 @@ R_{\mathrm{rel}}=R_2R_1^\top,\qquad t_{\mathrm{rel}}=t_2-R_2R_1^\top t_1
 
 在这个替换下不变：旋转部分 $`(R_2Q)(R_1Q)^\top=R_2QQ^\top R_1^\top=R_2R_1^\top`$，用到 $`QQ^\top=I`$；平移部分 $`(R_2q+t_2)-R_2R_1^\top(R_1q+t_1)=t_2-R_2R_1^\top t_1`$，两个 $`R_2q`$ 抵消。所以相对相机与坐标系的选择无关，网络不必再学“世界怎么转都一样”。
 
-**怎样编码。** 物体放在原点，相机都看向原点，相机位置用球坐标表示：仰角 $`h`$、方位角 $`a`$、距离 $`r`$。Zero-1-to-3 的官方实现给网络四个数（原文用极角 $`\theta`$ 代替仰角，两者互余，差值只差一个符号）：
+**怎样编码。** 物体放在原点，相机都看向原点，相机位置用球坐标表示：仰角 $`h`$、方位角 $`a`$、距离 $`r`$。Zero-1-to-3 给网络四个数（原文附录 A；原文用极角 $`\theta`$ 代替仰角，两者互余，差值只差一个符号）：
 
 ```math
 \big(\Delta h,\ \sin\Delta a,\ \cos\Delta a,\ \Delta r\big).
@@ -71,7 +71,7 @@ R_{\mathrm{rel}}=R_2R_1^\top,\qquad t_{\mathrm{rel}}=t_2-R_2R_1^\top t_1
 
 这四个数与输入图的 CLIP 向量拼接，经一个线性层后走交叉注意力，提供语义与视角。输入图本身还与带噪图沿通道拼接，提供细节（两种接口的分工见 [10 章](10-conditioning-guidance.md) §8）。
 
-**一个小例子：这四个数漏了什么。** 取 $`\Delta h=0`$、$`\Delta a=90^\circ`$。两条视线的夹角 $`\gamma`$ 满足 $`\cos\gamma=\sin^2h+\cos^2h\cos\Delta a`$（两个同仰角单位向量的内积），这里等于 $`\sin^2h`$。输入图的仰角 $`h`$ 是 0°、30°、60° 时，实际转过 90°、75.5°、41.4°。同一个条件，对应三种不同的真实运动，网络必须从输入图里猜仰角。重建时也需要仰角，所以 One-2-3-45（[2306.16928](https://arxiv.org/abs/2306.16928)）专门加了一个仰角估计模块。
+**一个小例子：这四个数漏了什么。** 取 $`\Delta h=0`$、$`\Delta a=90^\circ`$。两条视线的夹角 $`\gamma`$ 满足 $`\cos\gamma=\sin^2h+\cos^2h\cos\Delta a`$（两个同仰角单位向量的内积），这里等于 $`\sin^2h`$。输入图的仰角 $`h`$ 是 0°、30°、60° 时，实际转过 90°、75.5°、41.4°。同一个条件，对应三种不同的真实运动，网络必须从输入图里猜仰角。重建时也需要仰角，所以 One-2-3-45（[2306.16928](https://arxiv.org/abs/2306.16928)）专门加了一个仰角估计模块（原文 §3.4）。
 
 ### 2.2 逐像素的相机：Plücker 光线嵌入
 
@@ -117,7 +117,7 @@ $`\mathbf m`$ 叫矩（moment），是光线上一点与方向的叉积。
 | 编码 | 形式 | 优点 | 代价 |
 | --- | --- | --- | --- |
 | 四个相对量（Zero-1-to-3） | 全局向量，走交叉注意力 | 简单；适合看向原点的物体相机 | 只覆盖环绕运动；仰角要靠猜 |
-| 整个位姿过 MLP（MVDream） | 全局向量，加到时间嵌入 | 接入现成 U-Net 最省事 | 训练相机的分布之外泛化有限 |
+| 归一化后的 4×4 外参过 MLP（MVDream） | 全局向量，加到时间嵌入 | 接入现成 U-Net 最省事 | 训练相机的分布之外泛化有限 |
 | 光线图：原点加方向（CAT3D 的 raymap） | 与图同尺寸的 6 通道 | 任意内外参都能表示 | 同一条光线有多种写法 |
 | Plücker 光线图（LGM、GS-LRM 等） | 与图同尺寸的 6 通道 | 每条光线唯一；极线关系变成一个内积（§5） | 不含相机中心在光线上的位置，分不清物体在相机前还是相机后 |
 
@@ -242,7 +242,7 @@ for joint in (False, True):
 
 逐视角注意力下，第 4 个视角的变化传不到第 1 个视角，采样必然独立。
 
-**为什么不用视频模型的时间注意力。** 时间注意力（[17 章](17-video-diffusion.md) §3）只连接**同一像素位置**的 token。相邻视频帧位移小，这样够用。相机绕物体转 $`\gamma`$ 角时，正面中心的点横移 $`\rho_o\sin\gamma`$，$`\rho_o`$ 是物体半径。设半径是 12 个 token：转 90° 横移 12 个 token，同位置看到的已是别的表面；一圈 21 帧时每步转 17.1°，只横移 3.5 个 token，卷积还够得着。所以稀疏的四视角需要全连接的 3D 注意力，稠密的环绕视频可以借用时间层（§9 的 SV3D）。
+**为什么不用视频模型的时间注意力。** 时间注意力（[17 章](17-video-diffusion.md) §3）只连接**同一像素位置**的 token，适合相邻帧位移很小的视频。相机绕物体转 $`\gamma`$ 角时，正面中心的点横移 $`\rho_o\sin\gamma`$，$`\rho_o`$ 是物体半径。设半径是 12 个 token：转 90° 横移 12 个 token，同位置看到的已是别的表面；一圈 21 帧时每步转 17.1°，只横移 3.5 个 token，视频模型的 3D 卷积还够得着。只靠时间注意力则不行：MVDream 在 90° 内放 8 帧，内容仍会漂移（原文 §4.1、图 4）。所以稀疏的四视角需要全连接的 3D 注意力，稠密的环绕视频可以借用带 3D 卷积的视频模型（§9 的 SV3D）。
 
 **为什么还要混入 2D 图像训练。** 3D 数据的物体种类和画风远少于互联网图片。MVDream 以 30% 的概率改用普通图文对，关掉跨视角注意力和相机嵌入，当作 2D 文生图训练，以保住风格与概念的多样性。
 
@@ -408,7 +408,7 @@ F^*(y)=\mathbb E[\vartheta\mid y].
 
 ### 6.3 LRM：图像到三平面的 Transformer
 
-LRM 把这件事做到了大规模：约 5 亿参数，在约一百万个物体（Objaverse 渲染加 MVImgNet 实拍）上训练，单张图约 5 秒得到 3D。它的结构是一个编码器加解码器。
+LRM 把这件事做到了大规模：约 5 亿参数，在约一百万个物体（Objaverse 渲染加 MVImgNet 实拍）上训练，单张图不到 5 秒得到 3D。它的结构是一个编码器加解码器。
 
 1. **图像编码器。** 预训练的 DINO ViT，把 512×512 的图切成 16×16 的 patch，得到 $`32^2+1=1025`$ 个 token。选 DINO 是因为重建需要结构与纹理细节，而 CLIP 的特征偏向语义。
 2. **三平面解码器。** 准备 $`3\times32\times32=3072`$ 个可学习的 token，每个对应三平面上的一块。每层依次做：对图像 token 的**交叉注意力**（从图里取信息）、三平面 token 之间的**自注意力**（让三个平面彼此协调）、MLP。输入相机用归一化调制（[12 章](12-architectures.md) 的 adaLN）注入每一层。
@@ -426,8 +426,8 @@ LRM 把这件事做到了大规模：约 5 亿参数，在约一百万个物体�
 
 **留下的问题。**
 
-- 单视角输入，背面由 §6.2 的均值给出，偏糊。Instant3D 的答案是先用微调的文生图模型生成四视角，再用四视角版 LRM 重建，全程约 20 秒。四视角排成一张 2×2 的大图，一次去噪完成，普通自注意力就成了跨视角注意力。
-- 体渲染每个像素要查询上百个点，训练时只能渲染小图或小块。§7 的高斯解决这个问题。
+- 单视角输入，背面由 §6.2 的均值给出，偏糊。Instant3D 的答案是先用微调的文生图模型生成四视角，再用四视角版 LRM 重建，全程不到 20 秒。四视角排成一张 2×2 的大图，一次去噪完成，普通自注意力就成了跨视角注意力。
+- 体渲染每个像素要查询上百个点，训练时只能渲染小图或小块，LRM 的监督图是 128×128。§7 的高斯解决这个问题。
 
 ## 7. 逐像素高斯：让每个像素吐出一个图元
 
@@ -639,9 +639,9 @@ print(X.std(0), np.sqrt(np.diag(np.linalg.inv(A))))  # 都约为 0.71 0.71 0.50
 | Instant3D | 2023.11 | 联合，2×2 大图 | 固定视角布局 | 大图内的普通自注意力 | 前馈（四视角 LRM） |
 | LGM | 2024.02 | 用现成的多视角模型 | Plücker 光线图 | U-Net 深层的跨视角注意力 | 前馈（逐像素高斯） |
 | SV3D | 2024.03 | 联合，21 帧环绕视频 | 每帧的仰角与方位角，加到噪声水平的嵌入 | 视频模型的时间层 | 逐物体优化 |
-| CAT3D | 2024.05 | 联合，任意输入视角 + 目标视角 | 光线图 | 3D 注意力 | 对不一致稳健的 NeRF 优化 |
+| CAT3D | 2024.05 | 联合，每组 8 视角（1 或 3 个输入，其余为目标） | 光线图 | 3D 注意力，只在 32×32 及更小的特征图上 | 对不一致稳健的 NeRF 优化 |
 
-**SV3D 与 CAT3D。** SV3D 从 Stable Video Diffusion（[17 章](17-video-diffusion.md) §8）微调，把“帧”解释为“视角”，生成 21 帧、576×576 的环绕视频。相邻视角只差十几度，时间层够用（§4.3），还继承了视频预训练里相机绕物体走的经验。CAT3D 的输入可以是一张或多张图，对象可以是整个场景；它生成大量视角，再用一个稳健化的 NeRF 优化吸收剩余的不一致（§8.3 的平均效应），最快约一分钟得到一个场景。
+**SV3D 与 CAT3D。** SV3D 从 Stable Video Diffusion（[17 章](17-video-diffusion.md) §8）微调，把“帧”解释为“视角”，生成 21 帧、576×576 的环绕视频。相邻视角只差十几度，3D 卷积加时间注意力够用（§4.3），还继承了视频预训练里相机绕物体走的经验。CAT3D 的输入可以是一张或多张图，对象可以是整个场景；它分组生成 80 个（单图输入）到 960 个视角，再用一个稳健化的 NeRF 优化吸收剩余的不一致（§8.3 的平均效应），最快约一分钟得到一个场景。
 
 **2024 年以后的两个方向。**
 
@@ -657,31 +657,31 @@ print(X.std(0), np.sqrt(np.diag(np.linalg.inv(A))))  # 都约为 0.71 0.71 0.50
 - **问题：** 大型 2D 扩散模型见过各个角度的物体，但没有“转动相机”这个旋钮。
 - **关键想法：** 用合成 3D 数据的成对渲染微调 Stable Diffusion，条件是输入图加相对相机。微调之后对真实照片也有效。
 - **留下的问题：** 各视角独立采样，互相矛盾（本章 §3）。由 SyncDreamer、MVDream 接着解决。
-- **阅读顺序：** 先读方法部分关于学习控制相机视角和视角条件扩散的两小节（对应 §2.1 的相对相机与两路条件）；再读用它做 3D 重建的小节，对照 [21 章](21-score-distillation.md)。原文 $`R,T`$ 是相对旋转与平移，$`\theta,\phi,r`$ 是极角、方位角、距离。
+- **阅读顺序：** 先读 §3.1 的式 (2) 与 §3.2（对应本章 §2.1 的训练目标与两路条件），四个数的编码在附录 A；再读 §3.3 的 3D 重建，对照 [21 章](21-score-distillation.md)。原文 $`R,T`$ 是相对旋转与平移，$`\theta,\phi,r`$ 是极角、方位角、距离。
 
 **MVDream** — Shi et al., *MVDream: Multi-view Diffusion for 3D Generation*, ICLR 2024，[arXiv:2308.16512](https://arxiv.org/abs/2308.16512)（2023 年 8 月）。
 
-- **问题：** 用 2D 先验做 score distillation 会出现 Janus 多面与内容漂移。作者指出，即使相机控制完美，不同视角的内容仍会对不上。
+- **问题：** 用 2D 先验做 score distillation 会出现 Janus 多面与内容漂移。作者推测，即使相机控制完美，不同视角的内容仍会对不上。
 - **关键想法：** 一次生成四个视角：充气的 3D 自注意力、相机嵌入、与 2D 图文数据混合训练。
 - **留下的问题：** 视角少、分辨率低（§4.5 的平方成本）；得到 3D 仍靠逐物体优化。前者由 Era3D 等的稀疏注意力处理，后者由 Instant3D、LGM 改用前馈网络解决。
-- **阅读顺序：** 先读充气 3D 自注意力和相机嵌入两小段（本章 §4.3），留意它比较过的替代方案；再读用于 score distillation 的一节。多视角 DreamBooth 可以先跳过。
+- **阅读顺序：** 先读 §3.1.1 的充气 3D 自注意力和 §3.1.2 的相机嵌入（本章 §4.3）；§4.1 与图 4 比较三种注意力；再读 §3.2 的 score distillation，式 (2) 把它改写成 $`x_0`$ 重建损失。§3.3 的多视角 DreamBooth 可以先跳过。
 
 **LRM** — Hong et al., *LRM: Large Reconstruction Model for Single Image to 3D*, ICLR 2024，[arXiv:2311.04400](https://arxiv.org/abs/2311.04400)（2023 年 11 月）。
 
 - **问题：** 每个物体都要从头优化，慢，而且不积累经验。
 - **关键想法：** 用大 Transformer 加大数据，把单张图直接回归成三平面 NeRF（本章 §6.3）；只用渲染损失训练（§6.1）。
 - **留下的问题：** 单视角输入，看不见的地方偏糊（§6.2）；体渲染限制监督分辨率。分别由 Instant3D 与 LGM 接着解决。
-- **阅读顺序：** 按编码器、三平面解码器、三平面 NeRF、训练目标的顺序读方法一节，边读边标注张量形状；再看相机归一化与消融。
+- **阅读顺序：** 按 §3.1 编码器、§3.2 三平面解码器（式 (3)–(5) 是一层的三步）、§3.3 三平面 NeRF、§3.4 训练目标（式 (6)）的顺序读，边读边标注张量形状；再看 §4.2 的相机归一化与附录 D 的消融。
 
 ### 10.2 应读
 
-**Instant3D** — Li et al., *Instant3D: Fast Text-to-3D with Sparse-View Generation and Large Reconstruction Model*, ICLR 2024，[arXiv:2311.06214](https://arxiv.org/abs/2311.06214)（2023 年 11 月）。“先生成四视角、再前馈重建”的样板，重点读 2×2 拼图的做法（§6.3）。
+**Instant3D** — Li et al., *Instant3D: Fast Text-to-3D with Sparse-View Generation and Large Reconstruction Model*, ICLR 2024，[arXiv:2311.06214](https://arxiv.org/abs/2311.06214)（2023 年 11 月）。“先生成四视角、再前馈重建”的样板，重点读 §3.1 的 2×2 拼图（本章 §6.3），再读 §3.2 怎样把 LRM 扩展到四视角。
 
-**pixelSplat** — Charatan, Li, Tagliasacchi & Sitzmann, *pixelSplat: 3D Gaussian Splats from Image Pairs for Scalable Generalizable 3D Reconstruction*, CVPR 2024，[arXiv:2312.12337](https://arxiv.org/abs/2312.12337)（2023 年 12 月）。先读它对局部极小的分析（§7.2），再读概率深度预测（§7.3），最后读用极线 Transformer 推断场景尺度的部分（§5.4）：真实数据的相机位姿来自运动恢复结构，尺度是任意的，网络必须从两张图的对应关系里读出。
+**pixelSplat** — Charatan, Li, Tagliasacchi & Sitzmann, *pixelSplat: 3D Gaussian Splats from Image Pairs for Scalable Generalizable 3D Reconstruction*, CVPR 2024，[arXiv:2312.12337](https://arxiv.org/abs/2312.12337)（2023 年 12 月）。先读原文 §3 的“Local minima”一段（本章 §7.2），再读原文 §4.2 与算法 1 的概率深度预测（本章 §7.3），最后读原文 §4.1 用极线 Transformer 推断场景尺度（本章 §5.4）：真实数据的相机位姿来自运动恢复结构，尺度是任意的，网络必须从两张图的对应关系里读出。
 
-**LGM** — Tang et al., *LGM: Large Multi-View Gaussian Model for High-Resolution 3D Content Creation*, ECCV 2024，[arXiv:2402.05054](https://arxiv.org/abs/2402.05054)（2024 年 2 月）。读它的非对称 U-Net 与两种数据增强（§8.5 第三行）。
+**LGM** — Tang et al., *LGM: Large Multi-View Gaussian Model for High-Resolution 3D Content Creation*, ECCV 2024，[arXiv:2402.05054](https://arxiv.org/abs/2402.05054)（2024 年 2 月）。读 §3.3 的非对称 U-Net 与 §3.4 的两种数据增强（本章 §8.5 第三行）。
 
-**CAT3D** — Gao et al., *CAT3D: Create Anything in 3D with Multi-View Diffusion Models*, NeurIPS 2024，[arXiv:2405.10314](https://arxiv.org/abs/2405.10314)（2024 年 5 月）。读多视角扩散模型的条件设计，以及重建一节怎样让 NeRF 容忍不一致的图。
+**CAT3D** — Gao et al., *CAT3D: Create Anything in 3D with Multi-View Diffusion Models*, NeurIPS 2024，[arXiv:2405.10314](https://arxiv.org/abs/2405.10314)（2024 年 5 月）。读 §3.1 的条件设计、§3.2 的分组采样，以及 §3.3 怎样让 NeRF 容忍不一致的图。
 
 ### 10.3 了解
 
@@ -753,7 +753,7 @@ print(X.std(0), np.sqrt(np.diag(np.linalg.inv(A))))  # 都约为 0.71 0.71 0.50
 
 ## 来源
 
-- Zero-1-to-3 相机条件的四个数见官方代码仓库 cvlab-columbia/zero123；SV3D 的帧数与分辨率见模型卡 stabilityai/sv3d。
+- 论文的作者、标题与链接见 §10。
 - 图与 toy 数字由三个脚本生成，从仓库根目录运行，只用 CPU，共约三分钟：`scripts/figures/book22_geometry.py`（图 1、4）、`book22_views.py`（图 2、3）、`book22_recon.py`（图 5–7）。
 
 上一章：[21 Score distillation](21-score-distillation.md)。下一章：[23 原生 3D 生成与 4D](23-native-3d-4d.md)。
