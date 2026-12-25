@@ -23,7 +23,7 @@ cd scripts/pdf && npm ci && cd ../.. && node scripts/pdf/build.mjs
 
 ## 尚未完成
 
-- **论文细节核对。** 本轮环境打不开 arxiv.org。各章引用的部分小节号、表中数字和实现细节只经过搜索摘要或官方代码核对，清单在 [book-editor-notes.md](book-editor-notes.md) 末节。恢复步骤：在能访问 arXiv 的环境里逐条打开原文，改正文，再从清单删除。
+- **论文细节核对。** 10 章 §10 与 15–27 章已对照 arXiv 原文核对；少数条目只有官方代码或二手来源，清单在 [book-editor-notes.md](book-editor-notes.md) 末节。
 - **Zotero 同步。** 各章新增论文没有写入 Zotero 的 `genai_study` collection（本环境没有 Zotero）。论文清单以各章“论文谱系与阅读指引”一节为准，`curriculum.md` 的分级表只列规划时的核心论文。
 - **较慢的绘图脚本。** 在四核共享 CPU 上，`book15_students.py` 约 20 分钟、`book24_sasnet.py` 超过 10 分钟、`book26_toy_world.py` 约 2–8 分钟、`book23_pointset.py` 约 4 分钟。图已入库，读者无须重跑。审稿时没有重跑 `book15_students.py` 与 `book24_sasnet.py` 的三种子均值（后者只抽查了一个种子）。
 - **玩具实验的适用范围。** 27 章的二维实验里 logit-normal 抽样比均匀抽样差，25 章的玩具缓存略逊于直接减步数，正文已照实写出并解释原因；不能外推到大模型。
