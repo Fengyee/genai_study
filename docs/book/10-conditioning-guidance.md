@@ -2,9 +2,9 @@
 
 **先修：** [04 Score 与 Langevin](04-score-langevin.md)（score 与归一化常数无关、去噪 score matching、Tweedie 公式）；[06 SDE 统一视角](06-sde-probability-flow.md)（反向 SDE 与概率流 ODE 需要的是**带噪边缘**的 score）；[08 参数化](08-parameterization-weighting.md) §2 的 $`\epsilon`$、$`x_0`$、$`v`$ 线性换算；[09 采样器](09-samplers.md) §3 的 $`(\bar\sigma,\bar x)`$ 坐标。用到的结论在第一次出现时重述。符号见[符号表](../notation.md)：本章用扩散时间 $`u\in[0,1]`$，$`u=0`$ 是数据，$`x_u=\alpha_u x_0+\sigma_u\epsilon`$。
 
-**在主线图中的位置：** 主线是“把简单分布沿概率路径运输到数据分布”。04–09 章把路径、预测目标、求解器都定下来了，但运输的终点一直是整个数据分布 $`p(x_0)`$。本章把终点换成 $`p(x_0\mid c)`$，并回答两件事：**采样时怎样改方向**（引导，改的是 score / 速度场本身，网络不动），以及**条件怎样进入网络**（注入方式与 ControlNet，改的是网络的输入接口）。架构本身留给 [12 章](12-architectures.md)。
+**在主线图中的位置：** 主线是“把简单分布沿概率路径运输到数据分布”。04–09 章把路径、预测目标、求解器都定下来了，但运输的终点一直是整个数据分布 $`p(x_0)`$。本章把终点换成 $`p(x_0\mid c)`$，并回答三件事：**采样时怎样改方向**（引导，改的是 score / 速度场本身，网络不动），**条件怎样进入网络**（注入方式与 ControlNet，改的是网络的输入接口），以及**怎样把引导写进权重**（用奖励或偏好微调）。架构本身留给 [12 章](12-architectures.md)。
 
-## 本章带走的五件事
+## 本章带走的六件事
 
 | 读完要能自己推出 | 后面在哪里用 |
 | --- | --- |
@@ -13,6 +13,7 @@
 | 每个噪声水平上引导 score 是 $`p_u(x\mid c)^w p_u(x)^{1-w}`$ 的 score，但沿它采样得到的不是 $`p(x_0\mid c)^wp(x_0)^{1-w}`$；高斯例子里（无条件标准差 1，条件标准差 $`r`$）条件分布、锐化分布、引导 ODE 终点的标准差分别是 $`r`$、$`(w/r^2+1-w)^{-1/2}`$、$`r^w`$ | 读任何“引导等价于从某分布采样”的论断；[14 评价](14-evaluation.md)里 precision / recall 随 $`w`$ 的变化 |
 | 大 $`w`$ 过饱和的来源：高噪声处 $`\hat x_0^{\,w}=\mathbb E[x_0]+w(\mathbb E[x_0\mid c]-\mathbb E[x_0])`$，均值差被放大 $`w`$ 倍并超出数据范围 | [13 高分辨率](13-high-resolution-efficiency.md)的日程平移与零终端 SNR；阈值、rescale、guidance interval 等修正 |
 | 条件注入的三种接口（拼接、交叉注意力、归一化调制）各自能表达什么；零初始化连接为什么“第 0 步不改输出、梯度仍然非零” | [12 架构](12-architectures.md)的 adaLN-Zero、MMDiT；[17](17-video-diffusion.md)、[18](18-video-dit.md) 的图生视频条件；LoRA 一类微调 |
+| 奖励微调的最优解 $`p^*\propto p_{\mathrm{ref}}\,e^{r/\beta}`$ 是写进权重的引导；带噪时的引导是 $`\nabla\log\mathbb E[e^{r/\beta}\mid x_u]`$，不是 $`\nabla r(x_u)`$ | 读懂 Diffusion-DPO、DDPO、Flow-GRPO；[26 章](26-world-models.md)的验证器与奖励作弊 |
 
 每节末尾标出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
@@ -24,7 +25,7 @@
 
 **图景。** 这像画漫画肖像：先想一张平均脸，找出眼前这个人与平均脸的差别，把差别夸大。夸大一点更传神；夸大太多就成了怪相，而且每张都一个样。图像里的“怪相”是颜色过饱和，“每张都一个样”是多样性损失。
 
-本章前半讲这个放大从哪里来、放大后到底得到什么、过头了怎么修。后半讲条件怎样接进网络，以及怎样给训练好的模型加新条件而不弄坏它。
+本章前半讲这个放大从哪里来、放大后到底得到什么、过头了怎么修。后半讲条件怎样接进网络，怎样给训练好的模型加新条件而不弄坏它，以及怎样用打分或“两张里挑一张”的标注，让模型不靠引导也画得更讨人喜欢。
 
 ## 1. 动机：条件模型已经有了，为什么还要引导
 
@@ -772,11 +773,203 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 
 **推导起点：** $`y_c=y+W_2h+b_2`$ 的链式法则；乘积的两个因子互为对方的梯度系数，只置零一个。
 
-## 10. 论文谱系与阅读指引
+## 10. 用奖励和偏好微调：把引导写进权重
+
+前面的引导都在采样时改方向，网络不动。本节换一个问题：手里有一个打分函数，或者一批“两张图里人更喜欢哪张”的标注，怎样**改网络的权重**，让它直接采出高分的图？
+
+先求出最优分布长什么样（§10.1、§10.2），它正好是一种引导；再看两条到达它的路：从偏好标注学（§10.3），或者边采样边按得分更新（§10.4）。条件 $`c`$（提示词）全节固定，省略不写。
+
+### 10.1 目标与最优解
+
+$`p_{\mathrm{ref}}(x_0)`$ 是预训练模型的分布，微调时冻结；$`p_\theta(x_0)`$ 是正在微调的模型；$`r(x_0)`$ 是干净图的奖励（带自变量书写，与 §1.3 的标准差比 $`r`$ 无关）。我们要奖励高，又不想离原模型太远，所以最大化
+
+```math
+J(p)=\mathbb E_{x_0\sim p}[r(x_0)]-\beta\,D_{\mathrm{KL}}(p\,\Vert\,p_{\mathrm{ref}}).
+```
+
+本节的 $`\beta\gt0`$ 是“偏离原模型一个 nat 要付多少奖励”，单位与 $`r`$ 相同。
+
+**求最优的 $`p`$。** 办法是把 $`J`$ 凑成“常数减去一个 KL”。定义
+
+```math
+p^*(x_0)=\frac1Z\,p_{\mathrm{ref}}(x_0)\,e^{r(x_0)/\beta},\qquad Z=\mathbb E_{p_{\mathrm{ref}}}\big[e^{r(x_0)/\beta}\big].
+```
+
+取对数移项，得 $`r=\beta\,(\log p^*-\log p_{\mathrm{ref}})+\beta\log Z`$。代入 $`J`$，两处 $`\log p_{\mathrm{ref}}`$ 抵消：
+
+```math
+J(p)=\beta\,\mathbb E_p[\log p^*-\log p_{\mathrm{ref}}]+\beta\log Z-\beta\,\mathbb E_p[\log p-\log p_{\mathrm{ref}}]
+=\beta\log Z-\beta\,D_{\mathrm{KL}}(p\,\Vert\,p^*).
+```
+
+KL 非负，只在 $`p=p^*`$ 时为零，所以最优解就是 $`p^*\propto p_{\mathrm{ref}}\,e^{r/\beta}`$。直觉：原模型按奖励重新加权，每多 $`\beta`$ 分，权重乘 $`e`$。
+
+**手算。** 模型只会画两种图：A 占 0.8，得 0 分；B 占 0.2，得 1 分。
+
+| $`\beta`$ | A 的权重 | B 的权重 $`0.2\,e^{1/\beta}`$ | $`p^*(B)`$ |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.8 | 0.544 | 0.40 |
+| 0.5 | 0.8 | 1.478 | 0.65 |
+| 0.2 | 0.8 | 29.7 | 0.97 |
+
+**$`\beta\to0`$ 会怎样。** 全部概率压到得分最高的图上，$`p_{\mathrm{ref}}`$ 只剩下“哪些图可能出现”的作用。如果打分器有漏洞，这就是灾难。加一种坏图 C：原模型只有 0.1% 的机会画出它，打分器却误给 3 分。$`\beta=1`$ 时 C 占 1.5%，看不出问题；$`\beta=0.2`$ 时它的权重是 $`0.001\,e^{15}=3269`$，占 99%。这叫**奖励作弊**（reward hacking），与 [26 章 §10.3](26-world-models.md#103-打分选最好同一个陷阱) 的“选得越狠，越容易选中骗子”是同一件事：调小 $`\beta`$，相当于那里加大候选数。
+
+### 10.2 带噪时的正确引导：后验期望的梯度
+
+扩散模型要的是每个噪声水平上的 score。把 $`p^*`$ 加噪，看它的 score 比 $`p_{\mathrm{ref}}`$ 的多出什么。记 $`p_{\mathrm{ref},u}`$、$`p^*_u`$ 为两者加噪后的边缘。第一步代入 $`p^*`$，第二步用贝叶斯公式 $`p_{\mathrm{ref}}(x_0)\,p_u(x\mid x_0)=p_{\mathrm{ref},u}(x)\,p_{\mathrm{ref}}(x_0\mid x_u=x)`$：
+
+```math
+p^*_u(x)=\frac1Z\int p_{\mathrm{ref}}(x_0)\,e^{r(x_0)/\beta}\,p_u(x\mid x_0)\,dx_0
+=\frac{p_{\mathrm{ref},u}(x)}{Z}\;\mathbb E_{\mathrm{ref}}\big[e^{r(x_0)/\beta}\mid x_u=x\big].
+```
+
+把后验期望的对数记成**价值函数** $`V_u`$，意思是“从这张噪声图出发，最后能拿多少分”。取对数、求梯度：
+
+```math
+\boxed{\ \nabla\log p^*_u(x)=\nabla\log p_{\mathrm{ref},u}(x)+\tfrac1\beta\nabla V_u(x),\qquad
+V_u(x)=\beta\log\mathbb E_{\mathrm{ref}}\big[e^{r(x_0)/\beta}\mid x_u=x\big]\ }
+```
+
+这与 §2.1 的分解同形，$`e^{r/\beta}`$ 顶替了分类器 $`p(c\mid x_0)`$。**微调到最优的网络，等于原网络加上一份引导，只是引导已经在权重里，采样时不再多花一次调用。**
+
+它也补上了 §4.2 的缺口。锐化分布 $`\tilde p_0\propto p(x_0)\,p(c\mid x_0)^w`$ 就是取 $`r/\beta=w\log p(c\mid x_0)`$ 的 $`p^*`$。要真正采到它，引导应当是 $`\nabla\log\mathbb E[p(c\mid x_0)^w\mid x_u]`$；CFG 用的是 $`w\,\nabla\log\mathbb E[p(c\mid x_0)\mid x_u]`$，$`w`$ 次方放在了期望外面。
+
+**为什么不能直接用 $`\nabla r(x_u)`$。** 奖励只对干净图有定义；噪声图该得几分，取决于它最后会变成什么。在 $`u=0`$ 处 $`V_0=r`$，两者一致。在 $`u=1`$ 处 $`x_u`$ 不含 $`x_0`$ 的信息，后验等于先验，$`V_1`$ 是常数，正确的引导为零。用上面 A、B 的数字，$`\beta=0.5`$ 时每张纯噪声的 $`V_1`$ 都是 $`0.5\ln(0.8+1.478)=0.41`$：起点没有好坏之分，往哪边推都没有道理。$`\nabla r(x_u)`$ 却在这里照样推。
+
+![左：S 形奖励，以及双峰参考分布随 beta 减小把质量从左峰搬到右峰。中：正确的引导在 u=0.1 时是高约 3 的窄峰，随 u 增大变平，u=1 时为零；奖励梯度除以 beta 在每个 u 上都是同一条虚线。右：正确引导的样本与目标重合，用奖励梯度引导的样本挤成 1.6 附近的尖峰](../assets/book10-reward-tilt.png)
+
+图中的 score 都是精确的。$`\beta=0.5`$ 时目标的右峰占 0.68，正确引导采出 0.68；用 $`\nabla r(x_u)`$ 采出 0.95，右峰的中心从 1.24 被推到 1.61，还挤成一条窄峰。原因与 §6 的过饱和相同：高噪声处推了不该推的力，沿途累积。
+
+### 10.3 从偏好学：DPO 与 Diffusion-DPO
+
+人很难给一张图打绝对分，但容易在两张里挑一张。记被选中的为 $`x^+`$，落选的为 $`x^-`$（论文写 $`x^w,x^l`$；本章的 $`w`$ 已是引导强度）。
+
+**Bradley–Terry 模型**假设每张图有一个潜在得分 $`r`$，得分差决定胜率：
+
+```math
+P(x^+\succ x^-)=\mathrm{sigmoid}\big(r(x^+)-r(x^-)\big),\qquad \mathrm{sigmoid}(a)=\frac1{1+e^{-a}}.
+```
+
+分差 0 时胜率 0.5，分差 1 时 0.73。常规做法是先用它拟合一个奖励模型，再优化 §10.1 的目标。**DPO**（direct preference optimization）把两步并成一步。
+
+推导只用 §10.1 的最优解，反过来读：模型若是某个奖励下的最优解，这个奖励就是
+
+```math
+r(x_0)=\beta\log\frac{p_\theta(x_0)}{p_{\mathrm{ref}}(x_0)}+\beta\log Z .
+```
+
+也就是说，微调后的模型自带一个隐式奖励：它比原模型更愿意画的图，就是它认为得分高的图。代入 Bradley–Terry，未知常数 $`\beta\log Z`$ 在相减时消掉，再取负对数似然：
+
+```math
+L_{\mathrm{DPO}}=-\mathbb E\,\log\mathrm{sigmoid}\Big(\beta\log\frac{p_\theta(x^+)}{p_{\mathrm{ref}}(x^+)}-\beta\log\frac{p_\theta(x^-)}{p_{\mathrm{ref}}(x^-)}\Big).
+```
+
+用 A、B 核对（$`\beta=1`$）：$`\log(0.405/0.2)-\log(0.595/0.8)=0.705+0.295=1`$，正是两者的分差。
+
+**图像卡在似然上。** 语言模型的 $`\log p_\theta`$ 是逐 token 概率之和，一次前向就有。扩散模型的 $`p_\theta(x_0)`$ 要对所有中间状态 $`x_1,\ldots,x_T`$ 积分，没有闭式；06 章的 ODE 似然要解完整条方程，还要对它反向传播，太贵。
+
+**Diffusion-DPO 的替换：改比较每一步。** 用 05 章的离散步 $`t`$。整条生成链的概率是各步之积，起点项相同而消去，所以链的对数比是逐步对数比之和。中间状态用加噪过程 $`q`$ 抽取，这是论文引入的近似。每一步加减同一个 $`\log q`$，期望变成两个 KL 之差：
+
+```math
+\mathbb E_q\Big[\log\frac{p_\theta(x_{t-1}\mid x_t)}{p_{\mathrm{ref}}(x_{t-1}\mid x_t)}\Big]
+=D_{\mathrm{KL}}(q\,\Vert\,p_{\mathrm{ref}})-D_{\mathrm{KL}}(q\,\Vert\,p_\theta)
+=\gamma_t\big(\Vert\epsilon-\epsilon_{\mathrm{ref}}\Vert^2-\Vert\epsilon-\epsilon_\theta\Vert^2\big),
+```
+
+其中 $`q`$ 是知道 $`x_0`$ 时的反向一步 $`q(x_{t-1}\mid x_t,x_0)`$。第二个等号重用 05 章的结论：同方差的两个高斯，KL 等于均值差的平方除以两倍方差；均值差又正比于噪声预测误差，系数全部收进 $`\gamma_t\gt0`$。直觉：**“模型更愿意画这张图”换成了“模型给这张图去噪更准”。**
+
+记 $`\Delta_\theta(x_0)=\Vert\epsilon-\epsilon_\theta(x_u,u)\Vert^2-\Vert\epsilon-\epsilon_{\mathrm{ref}}(x_u,u)\Vert^2`$，负值表示比原模型去噪更准。对步求和写成对随机一步取期望；$`-\log\mathrm{sigmoid}`$ 是凸函数，由 Jensen 不等式，把期望移到外面得到上界，于是每次只需抽一个噪声水平。再像 $`L_{\mathrm{simple}}`$ 那样丢掉随步变化的权重，常数并入 $`\beta`$，噪声水平换回 $`u`$ 书写：
+
+```math
+\boxed{\ L=-\mathbb E_{(x^+,x^-),\,u,\,\epsilon}\ \log\mathrm{sigmoid}\Big(-\beta\,\big[\Delta_\theta(x^+)-\Delta_\theta(x^-)\big]\Big)\ }
+```
+
+两张图共用同一个 $`u`$ 和 $`\epsilon`$。手算（$`\beta=1`$）：$`\Delta_\theta(x^+)=-0.2`$，$`\Delta_\theta(x^-)=0.3`$，括号里是 $`-0.5`$，胜率 $`\mathrm{sigmoid}(0.5)=0.62`$，损失 0.47。
+
+```python
+import copy, torch, torch.nn.functional as Fn
+def dpo_loss(net, ref, x_pos, x_neg, beta):
+    u, eps = torch.rand(len(x_pos), 1), torch.randn_like(x_pos)     # 两张图共用 u 与 epsilon
+    def gap(x0):                                                    # Delta_theta(x0)
+        inp = torch.cat([(1 - u) * x0 + u * eps, u], 1)             # x_u，拼上时间 u
+        err = lambda f: ((f(inp) - eps) ** 2).sum(1)                # 去噪误差
+        return err(net) - err(ref).detach()                         # 参考模型冻结
+    return -Fn.logsigmoid(-beta * (gap(x_pos) - gap(x_neg))).mean()
+
+net = torch.nn.Sequential(torch.nn.Linear(3, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2))
+ref = copy.deepcopy(net)                                            # 从预训练权重出发
+x_pos, x_neg = torch.randn(256, 2) + 1, torch.randn(256, 2) - 1     # 假想的偏好对
+print(dpo_loss(net, ref, x_pos, x_neg, beta=1.0).item())            # 0.693 = log 2：起点上两张图不分胜负
+```
+
+**陷阱：** 损失只看差值。把 $`x^-`$ 的误差推得很大，损失也会下降，哪怕 $`x^+`$ 的误差同时在变差，画质就坏了。
+
+### 10.4 边采样边学：DDPO 与 Flow-GRPO
+
+如果有一个能随时打分的 $`r`$，可以让模型自己采图、按得分更新。打分器可以是黑箱（文字识别、物体计数），不需要对图像求导。
+
+**把采样看成一串决策。** 祖先采样从 $`x_T`$ 走到 $`x_0`$。这是一个马尔可夫决策过程（MDP）：状态是 $`(x_t,t)`$，动作是选下一个 $`x_{t-1}`$，策略是高斯 $`p_\theta(x_{t-1}\mid x_t)=\mathcal N(m_\theta(x_t,t),\tilde\sigma_t^2I)`$，奖励只在最后发一次，$`r(x_0)`$。
+
+目标是 $`\mathbb E_{p_\theta}[r(x_0)]`$ 对 $`\theta`$ 的梯度。难点是 $`\theta`$ 在分布里，不在 $`r`$ 里。用恒等式 $`\nabla p=p\,\nabla\log p`$，再把链的概率拆成各步之积：
+
+```math
+\nabla_\theta\,\mathbb E_{p_\theta}[r(x_0)]=\mathbb E_{p_\theta}\Big[r(x_0)\sum_{t=1}^T\nabla_\theta\log p_\theta(x_{t-1}\mid x_t)\Big],\qquad
+\log p_\theta(x_{t-1}\mid x_t)=-\frac{\Vert x_{t-1}-m_\theta(x_t,t)\Vert^2}{2\tilde\sigma_t^2}+C .
+```
+
+这是 score-function 估计（REINFORCE），用在扩散链上叫 **DDPO**。整张图的似然算不出，**每一步**的似然却是高斯，精确可算。直觉：这次碰巧走到了 $`x_{t-1}`$，最后得分高，就把均值往那里挪；得分低，就挪开。
+
+**减去基线。** $`\mathbb E[\nabla\log p]=\nabla\!\int p=0`$，所以奖励减去任何与动作无关的常数，期望不变，方差变小。手算一步：$`m_\theta=1`$，走到 $`1.3`$，$`\tilde\sigma^2=0.04`$，对 $`m_\theta`$ 的梯度是 $`0.3/0.04=7.5`$。得分 0.5 直接相乘，是 $`+3.75`$，均值朝它挪；若平均分是 0.8，这其实是一次差的尝试，减去之后是 $`-0.3\times7.5=-2.25`$，方向反过来。**GRPO** 的基线最简单：同一个提示词采一组图，得分为 $`r_i`$，用
+
+```math
+A_i=\frac{r_i-\mathrm{mean}(r)}{\mathrm{std}(r)}
+```
+
+代替奖励。得分 $`0.2,0.4,0.9,0.5`$ 变成 $`-1.18,-0.39,1.57,0`$，提示词的难易也随之抵消。
+
+**Flow 模型缺了随机性。** 换到流时间 $`t`$（$`t=0`$ 噪声，$`t=1`$ 数据），采样是 ODE：$`x_{t+h}=x_t+h\,v_\theta`$。下一步完全确定，方差为零，上面的 $`\log p_\theta`$ 除以零；而且同一个起点永远走同一条路，没有别的尝试可比。
+
+**Flow-GRPO 把 ODE 换成边缘相同的 SDE。** [07 章 §8.2](07-flow-matching.md#82-推导同一条路径一族采样器) 证明过：对任意噪声强度 $`\kappa_t\ge0`$（与 §2.2 的 $`\kappa`$ 无关），
+
+```math
+dx_t=\big[v_t(x_t)+\kappa_t\,s_t(x_t)\big]dt+\sqrt{2\kappa_t}\,dW_t,\qquad s_t=\nabla\log p_t
+```
+
+与 ODE 在每个时刻的分布相同：噪声把点撒开，score 漂移把它们拉回来，两者抵消。score 也不用另学。直线路径 $`x_t=t\hat x+(1-t)\hat\epsilon`$、$`v=\hat x-\hat\epsilon`$ 解出 $`\hat\epsilon=x_t-t\,v`$，所以 $`s=-\hat\epsilon/(1-t)=-(x_t-t\,v)/(1-t)`$。离散一步又是高斯：
+
+```math
+p_\theta(x_{t+h}\mid x_t)=\mathcal N\Big(x_t+h\Big[v_\theta-\frac{\kappa_t}{1-t}\,(x_t-t\,v_\theta)\Big],\ 2\kappa_t h\,I\Big).
+```
+
+手算：$`t=0.5`$，$`x_t=1`$，$`v_\theta=0.4`$，则 $`\hat\epsilon=0.8`$，$`s=-1.6`$。取 $`\kappa=0.25`$、$`h=0.1`$：ODE 走到 1.04；SDE 的均值是 $`1+0.1\,(0.4-0.4)=1.00`$，标准差 $`\sqrt{0.05}=0.22`$。有了对数概率，策略梯度照搬；$`\beta\,D_{\mathrm{KL}}`$ 项逐步比较两个高斯的均值，也有闭式。
+
+### 10.5 五种方法对照
+
+若 $`r`$ 可导，还有更直接的办法：把采样链当成一个深网络，奖励的梯度反传进 $`\theta`$，通常只传最后几步。**ReFL** 与 **DRaFT** 走这条路。
+
+| 方法 | 需要 $`r`$ 可导？ | 需要在线采样？ | 已知的失败 |
+| --- | --- | --- | --- |
+| 奖励反传（ReFL、DRaFT，2023） | 是 | 是 | 整条链反传时梯度爆炸；梯度直达打分器的漏洞，最容易作弊 |
+| DDPO（2023） | 否 | 是 | 梯度方差大，费样本；目标里没有 KL，练久了过度优化 |
+| Diffusion-DPO（2023） | 不需要 $`r`$，要偏好对 | 否 | 上限受标注数据限制；§10.3 的“只看差值” |
+| Flow-GRPO（2025） | 否 | 是 | 每次更新要采很多图；KL 太弱时作弊 |
+| Adjoint Matching（2024） | 是 | 是 | 微调时必须用无记忆日程，靠近噪声端的噪声很大，要小步长 |
+
+**Adjoint Matching 指出的一个坑。** 在线方法惩罚的是整条**路径**的 KL，而起点噪声 $`\epsilon`$ 的分布固定不变。对每个起点分别套用 §10.1，最优的终点分布是
+
+```math
+p(x\mid\epsilon)=\frac{p_{\mathrm{ref}}(x\mid\epsilon)\,e^{r(x)/\beta}}{Z(\epsilon)},\qquad Z(\epsilon)=\mathbb E_{\mathrm{ref}}\big[e^{r(x)/\beta}\mid\epsilon\big].
+```
+
+分母随起点变，对 $`\epsilon`$ 平均之后一般得不到 $`p^*`$：手气好的起点没有被多选。只有终点 $`x`$ 与起点 $`\epsilon`$ **独立**时，$`Z(\epsilon)`$ 才是常数，平均后正好是 $`p^*`$。满足这一点的采样 SDE 叫**无记忆**（memoryless）。直线路径上它对应 $`\kappa_t=(1-t)/t`$，即 06 章的反向 SDE（$`g^2=2u/(1-u)`$，$`\kappa=\tfrac12g^2`$，$`u=1-t`$）：它是加噪过程的倒放，而加噪到底时 $`\alpha=0`$，两端自然独立。这个日程只在微调时需要；学到的是 $`p^*`$ 的速度场，之后用 ODE 采样即可。
+
+**推导起点：** $`J(p)=\beta\log Z-\beta D_{\mathrm{KL}}(p\Vert p^*)`$；贝叶斯公式给出 $`V_u`$；把最优解反过来读成奖励；$`\nabla p=p\nabla\log p`$ 加高斯单步。
+
+## 11. 论文谱系与阅读指引
 
 按时间顺序。每篇：面对的问题 → 关键想法 → 关键公式 → 留下的问题。
 
-### 10.1 必读
+### 11.1 必读
 
 **ADM** — Dhariwal & Nichol, *Diffusion Models Beat GANs on Image Synthesis*, NeurIPS 2021，[arXiv:2105.05233](https://arxiv.org/abs/2105.05233)（2021 年 5 月）。
 
@@ -805,7 +998,16 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 - **阅读顺序：** §3.1（式 (1)–(3)，本章 §9.2–9.3）→ §3.2（接入 Stable Diffusion 的具体方式，式 (4)）→ §3.3（式 (5)、50% 丢提示词、突然收敛，图 4）→ §3.4（与 CFG 的配合）→ §4.2 的消融（图 8，零卷积换成高斯初始化）。这里的节号与式号按 arXiv v2 起的版本（即 ICCV 版）；v1 的编号不同。零卷积梯度的逐项计算在 arXiv v1 的 §3.1 式 (5)–(8)，ICCV 版移到了补充材料第 5 节，本章 §9.3 已经推完；§4.1、§4.3–4.5 的定性与定量结果浏览即可。
 - **符号对照：** 原文的 $`c`$ 是条件（本章沿用），文本条件写作 $`c_t`$、条件图的特征写作 $`c_f`$；$`\Theta_{z1},\Theta_{z2}`$ 与本章相同。
 
-### 10.2 应读
+**Diffusion-DPO** — Wallace et al., *Diffusion Model Alignment Using Direct Preference Optimization*, CVPR 2024，[arXiv:2311.12908](https://arxiv.org/abs/2311.12908)（2023 年 11 月）。
+
+- **问题：** 语言模型已能用偏好对直接微调；扩散模型算不出 DPO 需要的似然比。
+- **关键想法：** 把似然比换成逐步的去噪误差差。在 Pick-a-Pic 的 85.1 万对人类偏好上微调 SDXL-1.0，人评胜过原模型。
+- **关键公式：** DPO 的隐式奖励与 sigmoid 损失；同一个噪声水平、同一份噪声下的去噪误差之差（本章 §10.3 的方框）。
+- **留下的问题：** 离线数据封顶质量；中间状态取自加噪过程，不是模型自己的轨迹。在线的 Flow-GRPO 一类接着处理。
+- **阅读顺序：** 先读回顾 DPO 的一节，用本章 §10.1 的最优解核对隐式奖励；再读把 DPO 推广到扩散模型的一节（核心，对应本章从似然比到去噪误差的三步替换）；然后看 SDXL 的人评。附录里的逐步推导可以最后对照。DPO 原文是 Rafailov et al. 2023（[arXiv:2305.18290](https://arxiv.org/abs/2305.18290)）。
+- **符号对照：** 原文的 $`x^w,x^l`$ 是本章的 $`x^+,x^-`$，时间用离散步 $`t`$。
+
+### 11.2 应读
 
 **Guidance interval** — Kynkäänniemi, Aittala, Karras, Laine, Aila & Lehtinen, *Applying Guidance in a Limited Interval Improves Sample and Distribution Quality in Diffusion Models*，[arXiv:2404.07724](https://arxiv.org/abs/2404.07724)（2024 年 4 月）。
 
@@ -821,7 +1023,20 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 - **结果：** ImageNet-512 FID 1.25（EDM2-XXL），ImageNet-64 FID 1.01（EDM2-S），见表 1。
 - **留下的问题：** 需要保存或另训一个弱模型；弱化的方式与程度要搜索。
 
-### 10.3 了解
+**DDPO** — Black, Janner, Du, Kostrikov & Levine, *Training Diffusion Models with Reinforcement Learning*，[arXiv:2305.13301](https://arxiv.org/abs/2305.13301)（2023 年 5 月）。
+
+- **问题：** 想优化的目标（可压缩性、美学分、图文一致）写不成去噪回归，打分器常是黑箱。
+- **关键想法：** 去噪链是多步决策，每步似然精确可算，直接用策略梯度。两个版本：score-function 估计（DDPO-SF，本章 §10.4），以及用重要性采样重复利用旧样本、做法接近 PPO 的 DDPO-IS。
+- **留下的问题：** 依赖采样步是高斯，确定性的 flow ODE 用不上；奖励过度优化。
+
+**Flow-GRPO** — Liu et al., *Flow-GRPO: Training Flow Matching Models via Online RL*, NeurIPS 2025，[arXiv:2505.05470](https://arxiv.org/abs/2505.05470)（2025 年 5 月）。
+
+- **问题：** 在线强化学习需要随机探索，flow 模型的采样是确定性的。
+- **关键想法：** ODE 换成边缘相同的 SDE；GRPO 的组内归一化优势（[arXiv:2402.03300](https://arxiv.org/abs/2402.03300)）；训练时减少采样步数。
+- **结果：** SD3.5-M 的 GenEval 准确率从 63% 升到 95%；论文报告 KL 约束能有效抑制奖励作弊。
+- **留下的问题：** 每次更新要采大量图；结果受限于打分器。
+
+### 11.3 了解
 
 - **GLIDE** — Nichol et al.，[arXiv:2112.10741](https://arxiv.org/abs/2112.10741)（2021 年 12 月）。把 CFG 用到文本条件的大模型；与 CLIP 引导对比，人评在真实感与文本一致性上都偏向 CFG。
 - **Imagen** — Saharia et al.，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)（2022 年 5 月）。§2.3 分析大引导强度下 $`\hat x_0`$ 越界，提出动态阈值；§2.2 式 (2) 用的是本书的 $`w`$ 约定。
@@ -832,8 +1047,11 @@ toy 设定：冻结块之外接一条控制支路，新任务的目标是“预�
 - **CFG 是预测–校正** — Bradley & Nakkiran, *Classifier-Free Guidance is a Predictor-Corrector*，[arXiv:2408.09000](https://arxiv.org/abs/2408.09000)（2024 年 8 月）。说明 CFG 配 DDPM 或 DDIM 都不产生锐化分布，并把引导 SDE 写成预测–校正采样器（本章 §4.4）。
 - **APG** — Sadat, Hilliges & Weber, *Eliminating Oversaturation and Artifacts of High Guidance Scales in Diffusion Models*, ICLR 2025，[arXiv:2410.02416](https://arxiv.org/abs/2410.02416)（2024 年 10 月）。把引导增量分解为平行与垂直分量。
 - **FLUX.1 Kontext** — Black Forest Labs，[arXiv:2506.15742](https://arxiv.org/abs/2506.15742)（2025 年 6 月）。参考图以序列拼接进入 rectified flow 模型，统一生成与编辑。[阅读卡](../readings/flux-kontext-2025.md)。
+- **ImageReward / ReFL** — Xu et al., NeurIPS 2023，[arXiv:2304.05977](https://arxiv.org/abs/2304.05977)（2023 年 4 月）。用 13.7 万对专家比较训练图文奖励模型，并把它的梯度反传进扩散模型。
+- **DRaFT** — Clark, Vicol, Swersky & Fleet, *Directly Fine-Tuning Diffusion Models on Differentiable Rewards*, ICLR 2024，[arXiv:2309.17400](https://arxiv.org/abs/2309.17400)（2023 年 9 月）。整条链反传会梯度爆炸；只反传最后一步，奖励与计算量的权衡最好。
+- **Adjoint Matching** — Domingo-Enrich, Drozdzal, Karrer & Chen, ICLR 2025，[arXiv:2409.08861](https://arxiv.org/abs/2409.08861)（2024 年 9 月）。把奖励微调写成随机最优控制，指出必须用无记忆噪声日程（本章 §10.5），再把控制问题化成回归。
 
-### 10.4 谱系一览
+### 11.4 谱系一览
 
 ```text
 Score SDE §5：条件 score = 无条件 score + 似然梯度 (2020, 06 章)
@@ -849,10 +1067,11 @@ CFG (2021 workshop / 2022.07) ── GLIDE (2021.12) / Imagen (2022.05) 用到�
         └─ 到底采样了什么：predictor-corrector (2024.08)
 
 条件注入：AdaGN (ADM, 2021) ─ 交叉注意力 (LDM, 2021.12, 11 章) ─ 联合注意力 (SD3, 2024, 12 章)
+奖励与偏好微调：ReFL (2023.04) ─ DDPO (2023.05) ─ DRaFT (2023.09) ─ Diffusion-DPO (2023.11) ─ Adjoint Matching (2024.09) ─ Flow-GRPO (2025.05)
 加条件到预训练模型：ControlNet / T2I-Adapter (2023.02) ─ IP-Adapter (2023.08) ─ 序列拼接 (Kontext, 2025.06)
 ```
 
-## 11. 练习
+## 12. 练习
 
 **练习 1（推导）：引导 SDE 的终点方差。** 在 §4.3 的高斯例子里，$`(\bar\sigma,\bar x)`$ 坐标下的正向过程是 $`d\bar x=\sqrt{2\bar\sigma}\,dW`$（以 $`\bar\sigma`$ 为时间；验证：累积方差 $`\int_0^{\bar\sigma}2y\,dy=\bar\sigma^2`$）。把引导 score 代入反向 SDE，推出终点方差的积分表达式，并对 $`w=2`$ 算出闭式。
 
@@ -944,6 +1163,20 @@ $`\sigma x_u+\alpha\tilde v=\sigma x_u+\alpha\big[(1-w)v_\varnothing+w\,v_c\big]
 
 </details>
 
+**练习 8（推导）：高斯上的奖励引导。** 参考分布 $`p_{\mathrm{ref}}=\mathcal N(0,1)`$，奖励 $`r(x_0)=k\,x_0`$，$`k`$ 是常数，记 $`b=k/\beta`$。用 §1.3 的 $`(\bar\sigma,\bar x)`$ 坐标。(a) 求 $`p^*`$ 与每个噪声水平上的正确引导。(b) 若改用 $`\nabla r(\bar x)/\beta`$，从 $`\bar\sigma_{\max}`$ 处均值为零出发，概率流 ODE 终点的均值是多少？
+
+<details><summary>提示与答案</summary>
+
+提示：(a) 指数上配方；后验 $`x_0\mid\bar x`$ 是均值 $`\bar x/(1+\bar\sigma^2)`$ 的高斯，方差与 $`\bar x`$ 无关。(b) 对 $`d\bar x/d\bar\sigma=-\bar\sigma\tilde s`$ 取期望，用 §4.3 的积分因子法。
+
+(a) $`-\tfrac12x_0^2+b\,x_0=-\tfrac12(x_0-b)^2+\tfrac12b^2`$，所以 $`p^*=\mathcal N(b,1)`$。高斯 $`\mathcal N(m,V)`$ 满足 $`\log\mathbb E[e^{bx_0}]=bm+\tfrac12b^2V`$，代入后验并对 $`\bar x`$ 求导，正确的引导是 $`b/(1+\bar\sigma^2)`$：噪声越大越弱。
+
+(b) 直接用奖励梯度时引导恒为 $`b`$。均值满足 $`M'=\bar\sigma M/(1+\bar\sigma^2)-\bar\sigma b`$，积分因子 $`\varphi=\sqrt{1+\bar\sigma^2}`$，$`(M/\varphi)'=-\bar\sigma b/\varphi`$。从 $`\bar\sigma_{\max}`$ 积到 0：$`M(0)=b\int_0^{\bar\sigma_{\max}}\frac{\bar\sigma}{\sqrt{1+\bar\sigma^2}}d\bar\sigma=b\,\big(\sqrt{1+\bar\sigma_{\max}^2}-1\big)`$。
+
+正确答案是 $`b`$。$`\bar\sigma_{\max}=80`$ 时得到 $`79\,b`$，而且起点噪声越大错得越多：偏差全部来自高噪声处不该有的推力。
+
+</details>
+
 ## 回想骨架
 
 只看左列，在白纸上推到右列。
@@ -958,10 +1191,11 @@ $`\sigma x_u+\alpha\tilde v=\sigma x_u+\alpha\big[(1-w)v_\varnothing+w\,v_c\big]
 | 高斯对 $`\mathcal N(0,1)`$、$`\mathcal N(\mu,r^2)`$；$`d\bar x/d\bar\sigma=-\bar\sigma\tilde s`$ 线性 | 两条轨迹之差按 $`\exp\int\bar\sigma P`$ 缩放 ⇒ ODE 终点标准差 $`r^w`$；锐化分布是 $`(w/r^2+1-w)^{-1/2}`$；真实条件分布是 $`r`$，三者不同 |
 | $`\hat x_0^{\,w}=\hat x_0^{\varnothing}+w(\hat x_0^{c}-\hat x_0^{\varnothing})`$，$`u\to1`$ 后验退回先验 | $`\mathbb E[x_0]+w(\mathbb E[x_0\mid c]-\mathbb E[x_0])`$ 越界 ⇒ 过饱和；修正：阈值、rescale、高噪声段不引导 |
 | $`y_c=y+W_2h+b_2`$，$`W_2=b_2=0`$，$`h\neq0`$ | 输出不变；$`\partial L/\partial W_2=\rho\,h^\top\neq0`$（$`\rho=\partial L/\partial y_c`$）；$`\partial L/\partial h=W_2^\top\rho=0`$，上游第 0 步无梯度，第 1 步起有 |
+| $`J(p)=\mathbb E_p[r]-\beta D_{\mathrm{KL}}(p\Vert p_{\mathrm{ref}})`$ | $`J=\beta\log Z-\beta D_{\mathrm{KL}}(p\Vert p^*)`$，$`p^*\propto p_{\mathrm{ref}}e^{r/\beta}`$；加噪后多出 $`\nabla\log\mathbb E_{\mathrm{ref}}[e^{r/\beta}\mid x_u]`$；反读成隐式奖励得 DPO，似然比换成去噪误差差得 Diffusion-DPO；高斯单步加 $`\nabla p=p\nabla\log p`$ 得 DDPO |
 
 ## 一段话总结
 
-条件生成在理论上只是把数据分布换成条件分布，训练和采样都不变；引导是在此之上的一个采样时的旋钮，用多样性换保真度与条件一致性。它的出发点是条件 score 的贝叶斯分解：条件 score 等于无条件 score 加上带噪分类器的梯度。Classifier guidance 用一个真的分类器并放大它的梯度；classifier-free guidance 注意到这个梯度就是条件与无条件两个 score 之差，用条件丢弃让一个网络同时给出两者，再做线性外推，这个外推在任何预测参数化下形式相同。在每个噪声水平上，引导后的 score 属于被隐式分类器重新加权的“锐化分布”，但这族分布不是任何分布的加噪过程，所以采样的终点不是锐化分布：高斯例子里（无条件标准差 1、条件标准差 $`r`$）条件分布、锐化分布与引导 ODE 终点的标准差分别是 $`r`$、$`(w/r^2+1-w)^{-1/2}`$ 与 $`r^w`$。引导最强的作用发生在高噪声段，那里它把条件均值与全局均值之差放大 $`w`$ 倍，决定走哪个模式并把数据预测推出数据范围，这是多样性损失与过饱和的共同来源，也是 guidance interval、rescale、autoguidance 等修正下手的地方。条件进入网络的接口按条件的几何来选：同网格的图走拼接，token 集合走注意力，全局向量走归一化调制。给预训练模型加新条件时，用零初始化的连接让支路的输出从零开始而梯度不为零，训练的起点就是原模型。
+条件生成在理论上只是把数据分布换成条件分布，训练和采样都不变；引导是在此之上的一个采样时的旋钮，用多样性换保真度与条件一致性。它的出发点是条件 score 的贝叶斯分解：条件 score 等于无条件 score 加上带噪分类器的梯度。Classifier guidance 用一个真的分类器并放大它的梯度；classifier-free guidance 注意到这个梯度就是条件与无条件两个 score 之差，用条件丢弃让一个网络同时给出两者，再做线性外推，这个外推在任何预测参数化下形式相同。在每个噪声水平上，引导后的 score 属于被隐式分类器重新加权的“锐化分布”，但这族分布不是任何分布的加噪过程，所以采样的终点不是锐化分布：高斯例子里（无条件标准差 1、条件标准差 $`r`$）条件分布、锐化分布与引导 ODE 终点的标准差分别是 $`r`$、$`(w/r^2+1-w)^{-1/2}`$ 与 $`r^w`$。引导最强的作用发生在高噪声段，那里它把条件均值与全局均值之差放大 $`w`$ 倍，决定走哪个模式并把数据预测推出数据范围，这是多样性损失与过饱和的共同来源，也是 guidance interval、rescale、autoguidance 等修正下手的地方。条件进入网络的接口按条件的几何来选：同网格的图走拼接，token 集合走注意力，全局向量走归一化调制。给预训练模型加新条件时，用零初始化的连接让支路的输出从零开始而梯度不为零，训练的起点就是原模型。引导也可以写进权重：在“奖励减去 $`\beta`$ 倍 KL”的目标下，最优分布是原模型按 $`e^{r/\beta}`$ 重新加权，它在每个噪声水平上的引导是后验期望 $`\mathbb E[e^{r/\beta}\mid x_u]`$ 的对数梯度；可以用偏好对（Diffusion-DPO）或在线策略梯度（DDPO、Flow-GRPO）去逼近它，$`\beta`$ 太小时模型会去钻打分器的漏洞。
 
 ## 来源
 
@@ -974,7 +1208,8 @@ $`\sigma x_u+\alpha\tilde v=\sigma x_u+\alpha\big[(1-w)v_\varnothing+w\,v_c\big]
 - Nichol et al., *GLIDE*，[arXiv:2112.10741](https://arxiv.org/abs/2112.10741)；Saharia et al., *Imagen*，[arXiv:2205.11487](https://arxiv.org/abs/2205.11487)；Meng et al., *On Distillation of Guided Diffusion Models*，[arXiv:2210.03142](https://arxiv.org/abs/2210.03142)；Lin et al., *Common Diffusion Noise Schedules and Sample Steps are Flawed*，[arXiv:2305.08891](https://arxiv.org/abs/2305.08891)；Sadat, Hilliges & Weber, *Eliminating Oversaturation and Artifacts of High Guidance Scales in Diffusion Models*，[arXiv:2410.02416](https://arxiv.org/abs/2410.02416)。
 - §8.3 的系统事实：Podell et al., *SDXL*，[arXiv:2307.01952](https://arxiv.org/abs/2307.01952)；Blattmann et al., *Stable Video Diffusion*，[arXiv:2311.15127](https://arxiv.org/abs/2311.15127)；Esser et al., *Scaling Rectified Flow Transformers*（SD3），[arXiv:2403.03206](https://arxiv.org/abs/2403.03206)；Stable Diffusion 1.x 与 FLUX.1 的官方代码仓库（CompVis/stable-diffusion，black-forest-labs/flux）。
 - Mou et al., *T2I-Adapter*，[arXiv:2302.08453](https://arxiv.org/abs/2302.08453)；Ye et al., *IP-Adapter*，[arXiv:2308.06721](https://arxiv.org/abs/2308.06721)；Black Forest Labs, *FLUX.1 Kontext*，[arXiv:2506.15742](https://arxiv.org/abs/2506.15742)。
-- 图由 `scripts/figures/book10_figures.py` 生成（约 30 秒，CPU），闭式 toy 在 `scripts/figures/book10_toy.py`，均从仓库根目录运行；正文的 toy 数字来自前者的输出。§2.3、§3.4、§4.3、§8.2、§9.4 的代码块各自可以单独运行。
+- Wallace et al., *Diffusion-DPO*，[arXiv:2311.12908](https://arxiv.org/abs/2311.12908)；Rafailov et al., *Direct Preference Optimization*，[arXiv:2305.18290](https://arxiv.org/abs/2305.18290)；Black et al., *DDPO*，[arXiv:2305.13301](https://arxiv.org/abs/2305.13301)；Liu et al., *Flow-GRPO*，[arXiv:2505.05470](https://arxiv.org/abs/2505.05470)；Shao et al., *DeepSeekMath*（GRPO），[arXiv:2402.03300](https://arxiv.org/abs/2402.03300)；Clark et al., *DRaFT*，[arXiv:2309.17400](https://arxiv.org/abs/2309.17400)；Xu et al., *ImageReward*，[arXiv:2304.05977](https://arxiv.org/abs/2304.05977)；Domingo-Enrich et al., *Adjoint Matching*，[arXiv:2409.08861](https://arxiv.org/abs/2409.08861)。
+- §10 的图与数字由 `scripts/figures/book10_reward.py` 生成（约 25 秒，CPU）。其余图由 `scripts/figures/book10_figures.py` 生成（约 30 秒，CPU），闭式 toy 在 `scripts/figures/book10_toy.py`，均从仓库根目录运行；正文的 toy 数字来自前者的输出。§2.3、§3.4、§4.3、§8.2、§9.4、§10.3 的代码块各自可以单独运行。
 - 动手入口：[条件丢弃与小图像 CFG 实验](../chapters/08-image-guidance-lab.md)（16×16 图像上训练一次、扫描引导强度，CPU 可跑）与它的[实测报告](../image-guidance-report.md)。延伸阅读：[条件注意力专题](../readings/conditioning-attention.md)、[FLUX.1 Kontext 阅读卡](../readings/flux-kontext-2025.md)。
 
 上一章：[09 采样器](09-samplers.md)。下一章：[11 潜空间与 tokenizer](11-latent-tokenizers.md)。

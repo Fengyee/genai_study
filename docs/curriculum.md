@@ -153,8 +153,8 @@ flowchart LR
 ### 10 条件生成与引导
 
 - **核心问题：** 怎样生成满足条件的样本；为什么需要引导，引导到底在做什么。
-- **必须推出：** 条件 score 的贝叶斯分解与 classifier guidance；classifier-free guidance 的推导与“锐化分布”解释；引导强度对多样性与保真度的影响，过饱和的成因；条件注入方式（拼接、交叉注意力、adaLN）；ControlNet 的零初始化设计。
-- **论文：** 必读 ADM / Diffusion Models Beat GANs（2105.05233）、CFG（2207.12598）、ControlNet（2302.05543）。应读 Guidance interval（2404.07724）、Autoguidance（2406.02507）。了解 IP-Adapter（2308.06721）、T2I-Adapter（2302.08453）、FLUX.1 Kontext（2506.15742）。
+- **必须推出：** 条件 score 的贝叶斯分解与 classifier guidance；classifier-free guidance 的推导与“锐化分布”解释；引导强度对多样性与保真度的影响，过饱和的成因；条件注入方式（拼接、交叉注意力、adaLN）；ControlNet 的零初始化设计；奖励微调的最优解 $`p_{\mathrm{ref}}e^{r/\beta}`$ 与带噪时的正确引导，Diffusion-DPO 损失，扩散与 flow 模型的策略梯度。
+- **论文：** 必读 ADM / Diffusion Models Beat GANs（2105.05233）、CFG（2207.12598）、ControlNet（2302.05543）、Diffusion-DPO（2311.12908）。应读 Guidance interval（2404.07724）、Autoguidance（2406.02507）、DDPO（2305.13301）、Flow-GRPO（2505.05470）。了解 IP-Adapter（2308.06721）、T2I-Adapter（2302.08453）、FLUX.1 Kontext（2506.15742）。
 - **素材：** `chapters/08-image-guidance-lab.md`；阅读卡 `readings/conditioning-attention.md`、`readings/flux-kontext-2025.md`。
 
 ### 11 潜空间与 tokenizer

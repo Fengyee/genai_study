@@ -169,7 +169,7 @@ for K in (1, 2, 4, 64):
 | 6 | [06 章](06-sde-probability-flow.md) §2、§3、§5 | §4.2 完整推导只看结论；§6、§8 |
 | 7–8 | [07 章](07-flow-matching.md) §2–§6 | §7、§8 |
 | 9 | [08 章](08-parameterization-weighting.md) §2、§3、§7；[09 章](09-samplers.md) §2、§3、§6 | 08 章 §5 EDM；09 章 §5.4 以后 |
-| 10 | [10 章](10-conditioning-guidance.md) §2、§3、§5、§6 | §7、§9 |
+| 10 | [10 章](10-conditioning-guidance.md) §2、§3、§5、§6 | §7、§9；§10 奖励与偏好微调等用到再读 |
 | 11–12 | [11 章](11-latent-tokenizers.md) §0、§3、§6；[12 章](12-architectures.md) §3–§5；[13 章](13-high-resolution-efficiency.md) §1、§2 | 11 章 §4 VQ，做离散生成时再读 |
 | 13–14 | [14 章](14-evaluation.md) §2、§3、§9；[15 章](15-trajectory-distillation.md) §1–§3 与 MeanFlow 一节；跑一个 CPU 实验 | — |
 

@@ -30,13 +30,14 @@
 | DC-AE | deep compression autoencoder | [11 §6.5](book/11-latent-tokenizers.md#65-设计取舍与当前的三条路20242025) |
 | DDIM | denoising diffusion implicit models | [09 §2.3](book/09-samplers.md#23-生成过程以及为什么不用重训) |
 | DDPM | denoising diffusion probabilistic model, ancestral sampling | [05 §7.1](book/05-ddpm.md#71-祖先采样) |
+| DDPO | denoising diffusion policy optimization | [10 §10.4](book/10-conditioning-guidance.md#104-边采样边学ddpo-与-flow-grpo) |
 | DF | diffusion forcing | [18 §9.2](book/18-video-dit.md#92-做法每帧一个独立的噪声水平) |
 | DiT | diffusion transformer | [12 §3](book/12-architectures.md#3-dit把去噪网络换成标准-transformer) |
 | DMD | distribution matching distillation | [16 §2.2](book/16-distribution-matching.md#22-加噪之后) |
 | DMD2 | improved distribution matching distillation | [16 §6.3](book/16-distribution-matching.md#63-dmd2两者相加) |
 | DPM-Solver | diffusion probabilistic model solver | [09 §5.4](book/09-samplers.md#54-二阶dpm-solver-2) |
 | DPM-Solver++ (2M) | multistep method | [09 §5.5](book/09-samplers.md#55-数据预测形式与多步法dpm-solver) |
-| DPO | direct preference optimization | [26 §10.3](book/26-world-models.md#103-打分选最好同一个陷阱) |
+| DPO | direct preference optimization | [10 §10.3](book/10-conditioning-guidance.md#103-从偏好学dpo-与-diffusion-dpo) |
 | DSM | denoising score matching | [04 §3.4](book/04-score-langevin.md#34-推导去噪-score-matching-与显式-score-matching-只差常数) |
 | EBM | energy-based model | [04 §0](book/04-score-langevin.md#0-动机不知道归一化常数怎样表示一个分布) |
 | EDM | EDM preconditioning | [08 §5.2](book/08-parameterization-weighting.md#52-推导) |
@@ -51,6 +52,7 @@
 | FSQ | finite scalar quantization | [19 §2.3](book/19-discrete-autoregressive.md#23-tokenizer-的码本vqfsqlfq) |
 | FVD | Fréchet video distance | [14 §7](book/14-evaluation.md#7-fvd同一个公式视频特征) |
 | GAN | generative adversarial network | [03 §2.2](book/03-gans.md#22-两个网络的博弈) |
+| GRPO | group relative policy optimization | [10 §10.4](book/10-conditioning-guidance.md#104-边采样边学ddpo-与-flow-grpo) |
 | HBM | high-bandwidth memory | [13 §6.2](book/13-high-resolution-efficiency.md#62-硬件模型慢的大内存快的小缓存) |
 | I2V | image-to-video | [17 §8](book/17-video-diffusion.md#8-一个完整的系统stable-video-diffusion) |
 | iCT | improved consistency training | [15 §4.4](book/15-trajectory-distillation.md#44-设计取舍) |
@@ -272,6 +274,10 @@
 - **ControlNet**：复制一份预训练编码器接收边缘、姿态等条件图，再加回冻结的主干。[10 §9.2](book/10-conditioning-guidance.md#92-结构)
 - **零初始化**（zero initialization）：把新支路的输出层初始化为零，起步时不改变原模型，但梯度不为零。[10 §9.3](book/10-conditioning-guidance.md#93-推导零初始化为什么既不改输出又能学)
 - **IP-Adapter**（image prompt adapter）：为参考图新增一组交叉注意力的键与值，让冻结模型接受图像提示。[10 §9.6](book/10-conditioning-guidance.md#96-相邻方案)
+- **奖励作弊**（reward hacking）：优化得太狠时，模型去钻打分器的漏洞，分数上涨而真实质量下降。[10 §10.1](book/10-conditioning-guidance.md#101-目标与最优解) · [26 §10.3](book/26-world-models.md#103-打分选最好同一个陷阱)
+- **直接偏好优化**（direct preference optimization, DPO）：用“两个输出哪个更好”的标注直接微调生成模型，不单独训练奖励模型；扩散版把似然比换成去噪误差之差。[10 §10.3](book/10-conditioning-guidance.md#103-从偏好学dpo-与-diffusion-dpo)
+- **去噪扩散策略优化**（denoising diffusion policy optimization, DDPO）：把采样链当成一串决策，用每步高斯的对数概率做策略梯度，打分器可以是黑箱。[10 §10.4](book/10-conditioning-guidance.md#104-边采样边学ddpo-与-flow-grpo)
+- **组相对策略优化**（group relative policy optimization, GRPO）：同一提示词采一组样本，用组内归一化的得分作优势；Flow-GRPO 先把 ODE 换成边缘相同的 SDE 再用它。[10 §10.4](book/10-conditioning-guidance.md#104-边采样边学ddpo-与-flow-grpo)
 
 ## 三 · 表示与架构
 
@@ -472,7 +478,6 @@
 - **验证器**（verifier）：流水线里判断输出是否合格的部件，可以是规则、专用模型、视觉语言模型或人。[26 §9.1](book/26-world-models.md#91-问题)
 - **误收率与误拒率**（false acceptance and false rejection rate）：不合格品被放过的概率，与合格品被扔掉的概率。[26 §10.1](book/26-world-models.md#101-推导验证器通过之后合格的概率是多少)
 - **N 选一**（best-of-N）：生成 $`N`$ 个候选，交付通过检查或得分最高的一个，质量上限取决于验证器。[26 §10.3](book/26-world-models.md#103-打分选最好同一个陷阱) · [26 §10.2](book/26-world-models.md#102-推导重试-n-次)
-- **直接偏好优化**（direct preference optimization, DPO）：用“两个输出哪个更好”的标注直接微调生成模型，不单独训练奖励模型；本书不展开，链接处讲的是相邻问题：优化代理分数过头，真实质量反而下降。[26 §10.3](book/26-world-models.md#103-打分选最好同一个陷阱)
 
 ## 九 · 研究
 
