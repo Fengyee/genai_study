@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib
+import matplotlib.font_manager
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -17,7 +18,12 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import book09_oracle as o  # noqa: E402
 
+plt.rcParams["font.family"] = "sans-serif"             # override any local matplotlibrc
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+_NOTO = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+if _NOTO.exists():                                     # Linux: mathtext needs the CJK font first in the list
+    matplotlib.font_manager.fontManager.addfont(str(_NOTO))
+    plt.rcParams["font.sans-serif"] = ["Noto Sans CJK JP"] + plt.rcParams["font.sans-serif"]
 plt.rcParams["axes.unicode_minus"] = False
 plt.rcParams["mathtext.fontset"] = "cm"
 
@@ -50,14 +56,14 @@ def fig_ddim_eta(path):
     for a, eta, color, title in ((ax[0], 0.0, BLUE, r"$\eta=0$（DDIM）：轨迹光滑，由起点唯一决定"),
                                  (ax[1], 1.0, ORANGE, r"$\eta=1$（DDPM 祖先采样）：每步注入新噪声")):
         a.plot(t, paths[eta][:, :14], color=color, lw=1.0, alpha=0.85)
-        a.set(xlabel="扩散时间 $u=t/T$（左端是数据）", ylabel="$x_t$", title=title, xlim=(t[-1], t[0]), ylim=(-2.6, 2.6))
+        a.set(xlabel="扩散时间 $u=t/T$（右端是数据）", ylabel="$x_t$", title=title, xlim=(t[-1], t[0]), ylim=(-2.6, 2.6))
         a.invert_xaxis()
     xs = np.linspace(-1.2, 1.2, 1200)
     bins = np.linspace(-1.2, 1.2, 121)
     ax[2].hist(paths[0.0][-1], bins=bins, density=True, histtype="step", color=BLUE, lw=1.4, label=r"$\eta=0$ 的终点")
     ax[2].hist(paths[1.0][-1], bins=bins, density=True, histtype="step", color=ORANGE, lw=1.4, label=r"$\eta=1$ 的终点")
     ax[2].plot(xs, data_density(xs), color="black", lw=1.0, ls="--", label="数据密度")
-    ax[2].set(xlabel="$x_0$", ylabel="密度", title="200 步后两者的终点分布相同", ylim=(0, 3.2))
+    ax[2].set(xlabel="$x_0$", ylabel="密度", title="200 步后两者的终点分布几乎相同", ylim=(0, 3.2))
     ax[2].legend(frameon=False, fontsize=9, loc="upper left")
     fig.savefig(path, dpi=DPI)
     plt.close(fig)

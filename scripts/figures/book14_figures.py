@@ -18,7 +18,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS", "Noto Sans CJK SC",
+                                   "WenQuanYi Zen Hei"]
 plt.rcParams["axes.unicode_minus"] = False
 
 # NumPy 2 with Apple Accelerate raises spurious floating-point warnings inside matmul.
@@ -252,7 +253,7 @@ def precision_recall_fig(path):
         "离流形：38% 落在模态之间": with_blob(ring(n, rng), 0.38),
         "两者都有": with_blob(ring(n, rng, modes=np.arange(6)), 0.3),
     }
-    fig, ax = plt.subplots(1, 4, figsize=(14.5, 4.5), layout="constrained")
+    fig, ax = plt.subplots(1, 4, figsize=(14.5, 4.9), layout="constrained")
     print("precision / recall / FD on the 8-Gaussian ring (n=2000, k=3)")
     for a, (name, gen) in zip(ax, cases.items()):
         p, r = precision_recall(real, gen)

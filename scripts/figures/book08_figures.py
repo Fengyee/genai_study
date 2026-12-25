@@ -13,8 +13,15 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
-plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+# mathtext uses only the first family it can resolve, so keep just the installed CJK fonts.
+for _font in Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc"):
+    font_manager.fontManager.addfont(str(_font))
+_INSTALLED = {f.name for f in font_manager.fontManager.ttflist}
+plt.rcParams["font.family"] = "sans-serif"
+plt.rcParams["font.sans-serif"] = [name for name in (
+    "PingFang SC", "Heiti SC", "Arial Unicode MS", "Noto Sans CJK JP") if name in _INSTALLED] + ["DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 C_X0 = "#1f5f99"
@@ -107,7 +114,7 @@ def implicit_weights(path):
     a.plot(ell, np.ones_like(ell), color=C_V, lw=2.2, label=r"$v$ 预测（VP）：$1$")
     a.plot(ell, (1 + np.sqrt(snr)) ** 2 / (1 + snr), color=C_FM, lw=2.2,
            label=r"FM 速度（线性路径）：$(1+\sqrt{S})^2/(1+S)$")
-    a.set(ylim=(-0.05, 2.5), xlabel=r"$\log S$",
+    a.set(ylim=(-0.05, 3.2), xlabel=r"$\log S$",
           ylabel="最优预测器的每维 MSE",
           title=r"数据为 $\mathcal{N}(0,1)$ 时各目标的最小可达损失")
     a.legend(fontsize=9.5, loc="upper left")
@@ -256,7 +263,7 @@ def rho_lambda(path):
     mid = np.argmin(np.abs(ell))
     for label, w, color, ls in curves:
         a.semilogy(ell, w / w[mid], color=color, ls=ls, lw=2, label=label)
-    a.set(ylim=(1e-4, 1e3), xlabel=r"$\ell=\log S$    （左：纯噪声端，右：数据端）",
+    a.set(ylim=(1e-6, 1e3), xlabel=r"$\ell=\log S$    （左：纯噪声端，右：数据端）",
           ylabel=r"$w_\epsilon(\ell)$（各自除以 $\ell=0$ 处的值）",
           title=r"有效权重 $w_\epsilon(\ell)$：每单位 $\log S$ 上乘在 $\epsilon$ 误差上的权重")
     a.legend(fontsize=9, loc="lower left")

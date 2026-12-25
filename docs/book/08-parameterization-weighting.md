@@ -7,12 +7,22 @@
 | 读完要能自己推出 | 后面在哪里用 |
 | --- | --- |
 | 同一条高斯路径上，ε、$`x_0`$、$`v`$、score、FM 速度五种回归目标两两线性换算；任一目标的 MSE 等于 $`x_0`$ 误差乘以一个只依赖噪声水平的系数 | 读任何一篇论文的训练目标；[09 采样器](09-samplers.md)把网络输出换成 ODE 的右端 |
-| 各目标的隐式权重：$`x_0`$ 为 $`1`$，ε 为 $`S`$，$`v`$ 为 $`1+S`$，线性路径的 FM 速度为 $`(1+\sqrt S)^2`$ | [15 轨迹蒸馏](15-trajectory-distillation.md)、[16 分布匹配蒸馏](16-distribution-matching.md)里选择蒸馏损失的坐标 |
+| 各目标的隐式权重（$`S=\alpha^2/\sigma^2`$ 是信噪比）：$`x_0`$ 为 $`1`$，ε 为 $`S`$，$`v`$ 为 $`1+S`$，线性路径的 FM 速度为 $`(1+\sqrt S)^2`$ | [15 轨迹蒸馏](15-trajectory-distillation.md)、[16 分布匹配蒸馏](16-distribution-matching.md)里选择蒸馏损失的坐标 |
 | $`v`$ 预测在两端都不退化；EDM 的 $`c_{\mathrm{skip}},c_{\mathrm{out}},c_{\mathrm{in}}`$ 由“输入与目标单位方差、误差放大最小”三个要求解出 | [12 网络架构](12-architectures.md)的输入输出约定；[15 章](15-trajectory-distillation.md)一致性模型沿用 EDM 的预条件化 |
-| 终端 SNR 不为零时训练与采样起点不一致，泄漏量按 $`S_T\cdot D`$ 放大；修正方法是把日程平移到零终端 SNR 并改用 $`v`$ 预测 | [09 章](09-samplers.md)的起始时间步；[10 章](10-conditioning-guidance.md)的引导缩放；[13 章](13-high-resolution-efficiency.md)的分辨率平移 |
+| 终端 SNR（最后一个时间步的信噪比）不为零时，训练与采样的起点不一致，泄漏量按 $`S_T\cdot D`$ 放大；修正方法是把日程平移到零终端 SNR 并改用 $`v`$ 预测 | [09 章](09-samplers.md)的起始时间步；[10 章](10-conditioning-guidance.md)的引导缩放；[13 章](13-high-resolution-efficiency.md)的分辨率平移 |
 | 时间步采样密度 $`\rho`$ 与显式权重 $`\lambda`$ 只通过乘积 $`\rho\lambda`$ 进入目标；换到 $`\log S`$ 坐标后，一份训练配方化成一条曲线 $`w_\epsilon(\ell)`$ | 比较 DDPM、EDM、SD3 等配方；[17](17-video-diffusion.md)、[18](18-video-dit.md) 章视频模型的时间步采样 |
 
 每节末尾标出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总在一起。
+
+## 先用大白话说一遍
+
+训练扩散模型，就是往干净图片里掺噪声，再让网络把两者分开。输入是“图片加噪声”，猜出其中一个，另一个做减法就有了。所以让网络猜图片、猜噪声，还是猜两者的某种差，信息上完全等价。
+
+不等价的是**打分**。同一次猜错，按图片算可能错得很小，按噪声算可能错得很大，取决于此刻噪声有多重。选择猜什么，就悄悄规定了哪些噪声水平的错误更要紧。
+
+把训练想成一场考试：每个噪声水平是一道题，配方决定每道题占几分。把某道题的分值加倍，和把这道题多考一遍，效果相同。本章把各种选择都折算到同一张图上：横轴是噪声轻重，纵轴是这道题的分值，一份训练配方就是一条曲线。
+
+剩下的一件事是统一单位：让每道题的输入和答案数值大小相近，网络才好学。这就是预条件化。
 
 ## 动机：路径定了，还剩三个旋钮
 
@@ -22,9 +32,13 @@
 2. **不同噪声水平的损失各乘多少？** 显式权重 $`\lambda`$。
 3. **训练时噪声水平怎么抽？** 时间步采样密度 $`\rho`$，以及把时间映射到噪声水平的噪声日程（noise schedule）。
 
-这三个旋钮不改变“正确答案”：网络容量无限、训练到最优时，任何一种选择学到的都是同一个后验均值 $`\mathbb E[x_0\mid x_u]`$。它们改变的是有限容量、有限训练步数下，网络把力气花在哪些噪声水平上，以及网络输出的误差在换算和采样时被放大多少倍。实际差别很大：Stable Diffusion 1.x 难以生成很暗或很亮的图，原因在噪声日程的终点（§6）；SD3（2024）比较了 61 种配方，综合排名第一的是把时间步从均匀采样换成 logit-normal 的 rectified flow（§7）；EDM（2022）重新设计输入输出缩放、权重和噪声水平的采样分布，在 CIFAR-10 上把 FID 降到 1.79（类条件）与 1.97（无条件），每张图 35 次网络调用（§5）。
+这三个旋钮不改变“正确答案”：网络容量无限、训练到最优时，任何一种选择学到的都是同一个后验均值 $`\mathbb E[x_0\mid x_u]`$，即看到带噪图 $`x_u`$ 之后对干净图的平均猜测。它们改变的是容量和步数有限时，网络把力气花在哪些噪声水平上，以及输出误差在换算和采样时被放大多少倍。实际差别很大：
 
-本章的结论是：这三个旋钮可以合并成**两件事**。第一件是一条曲线 $`w_\epsilon(\ell)`$，描述每单位 $`\log\mathrm{SNR}`$ 上训练目标的有效权重，回归目标、$`\lambda`$、$`\rho`$ 和日程都只通过它影响“优化的是什么”。第二件是网络原始输出的尺度与误差放大倍数，它决定“优化得顺不顺”，由参数化和预条件化负责。
+- Stable Diffusion 1.x 难以生成很暗或很亮的图，原因在噪声日程的终点（§6）。
+- SD3（2024）比较了 61 种配方，综合排名第一的是把时间步从均匀采样换成 logit-normal 的 rectified flow（§7）。
+- EDM（2022）重新设计输入输出缩放、权重和噪声水平的采样分布，在 CIFAR-10 上把 FID 降到 1.79（类条件）与 1.97（无条件），每张图 35 次网络调用（§5）。
+
+本章的结论是：这三个旋钮可以合并成**两件事**。第一件是上面说的“分值曲线”，记作 $`w_\epsilon(\ell)`$，横轴 $`\ell`$ 是对数信噪比；回归目标、$`\lambda`$、$`\rho`$ 和日程都只通过它影响“优化的是什么”。第二件是网络原始输出的尺度与误差放大倍数，它决定“优化得顺不顺”，由参数化和预条件化负责。
 
 ## 1. 统一写法：一条高斯路径，一个 SNR
 
@@ -36,7 +50,7 @@
 x_u=\alpha_u\,x_0+\sigma_u\,\epsilon,\qquad \epsilon\sim\mathcal N(0,I),\quad \epsilon\ \text{与}\ x_0\ \text{独立}.
 ```
 
-$`u\in[0,1]`$ 是[符号表](../notation.md)的扩散时间：$`u=0`$ 是数据，$`u=1`$ 是噪声。$`\alpha_u>0`$ 是数据幅度，随 $`u`$ 减小；$`\sigma_u>0`$ 是噪声幅度，随 $`u`$ 增大。除 FM 速度外，本章的公式只通过 $`(\alpha_u,\sigma_u)`$ 依赖时间，所以下文在不引起歧义时省略下标，写 $`\alpha,\sigma`$；对 $`u`$ 的导数写成 $`\dot\alpha,\dot\sigma`$。
+$`u\in[0,1]`$ 是[符号表](../notation.md)的扩散时间：$`u=0`$ 是数据，$`u=1`$ 是噪声。$`\alpha_u>0`$ 是数据幅度，随 $`u`$ 减小；$`\sigma_u>0`$ 是噪声幅度，随 $`u`$ 增大。除 FM 速度外，本章的公式只通过 $`(\alpha_u,\sigma_u)`$ 依赖时间，所以下文在不引起歧义时省略下标，写 $`\alpha,\sigma`$；对 $`u`$ 的导数写成 $`\dot\alpha=d\alpha_u/du`$、$`\dot\sigma=d\sigma_u/du`$。
 
 | 模型 | $`\alpha_u`$ | $`\sigma_u`$ | 约束 | 原章节的时间与 $`u`$ 的关系 |
 | --- | --- | --- | --- | --- |
@@ -64,6 +78,8 @@ $`S`$ 大是数据端，$`S`$ 小是噪声端。“名义”指它只看日程�
 
 右边只含 $`S_u`$。两条路径在各自某个时刻的 $`S`$ 相等时，它们的带噪样本只差一个已知的整体缩放 $`\alpha`$，包含的关于 $`x_0`$ 的信息完全相同。**所以不同路径的差别只有两处：同一个 $`S`$ 被安排在哪个时间（日程），以及输入被缩放了多少（$`\alpha`$）。** 这就是后面所有权重都画在 $`\log S`$ 轴上的原因。
 
+**算一个数。** VP 路径取 $`(\alpha,\sigma)=(0.6,0.8)`$，$`\sqrt S=0.75`$。线性路径要达到同样的 $`S`$，解 $`(1-u)/u=0.75`$ 得 $`u=4/7`$，$`(\alpha,\sigma)=(3/7,4/7)`$。取 $`x_0=2,\epsilon=1`$，两条路径的带噪样本是 $`2.0`$ 与 $`10/7`$；各自除以 $`\alpha`$，都得到 $`10/3=2+\tfrac43\cdot1`$。
+
 右边的噪声标准差记作
 
 ```math
@@ -78,7 +94,7 @@ $`\bar\sigma`$ 是 VE / EDM 坐标的噪声级：任何高斯路径除以 $`\alp
 
 ### 2.1 五个目标都是 $`x_0`$ 与 $`\epsilon`$ 的线性组合
 
-固定一个训练样本 $`(x_0,\epsilon)`$ 和时间 $`u`$。常见的五个回归目标是：
+固定一个训练样本 $`(x_0,\epsilon)`$ 和时间 $`u`$。常见的五个回归目标都能写成 $`c_x\,x_0+c_\epsilon\,\epsilon`$，两个系数 $`c_x,c_\epsilon`$ 表示目标里数据和噪声各占多少：
 
 | 目标 | 定义 | 写成 $`c_x\,x_0+c_\epsilon\,\epsilon`$ | 出处 |
 | --- | --- | --- | --- |
@@ -98,6 +114,8 @@ v=\frac{d x_u}{dt}=-\frac{d x_u}{du}=-\dot\alpha_u\,x_0-\dot\sigma_u\,\epsilon .
 
 线性路径 $`\alpha_u=1-u,\ \sigma_u=u`$ 有 $`\dot\alpha=-1,\dot\sigma=1`$，给出 $`v=x_0-\epsilon`$，与 07 章一致。
 
+**手算样本（§2、§3 一直用它）。** VP 路径，$`(\alpha,\sigma)=(0.6,0.8)`$，一维数据 $`x_0=2`$，噪声 $`\epsilon=1`$。输入是 $`x_u=1.2+0.8=2`$。各目标的真值：条件 score 为 $`-1/0.8=-1.25`$，$`V_{\mathrm{VP}}=0.6\times1-0.8\times2=-1`$。
+
 符号约定：$`v`$ 预测（VP 路径）的标签写作 $`V_{\mathrm{VP}}`$、预测写作 $`\widehat v_{\mathrm{VP}}`$；不带下标的 $`v`$ 是 FM 的回归标签，$`\hat v`$ 是它的预测。$`u`$ 在全书只表示时间。
 
 ### 2.2 推导：从任一预测换回 $`\hat x_0`$ 与 $`\hat\epsilon`$
@@ -108,7 +126,12 @@ v=\frac{d x_u}{dt}=-\frac{d x_u}{du}=-\dot\alpha_u\,x_0-\dot\sigma_u\,\epsilon .
 \alpha\,\hat x_0+\sigma\,\hat\epsilon=x_u,\qquad c_x\,\hat x_0+c_\epsilon\,\hat\epsilon=\hat y .
 ```
 
-这是关于 $`(\hat x_0,\hat\epsilon)`$ 的二元线性方程组。记行列式 $`\Delta=\alpha c_\epsilon-\sigma c_x`$，用消元法（第一式乘 $`c_\epsilon`$ 减第二式乘 $`\sigma`$；第二式乘 $`\alpha`$ 减第一式乘 $`c_x`$）得
+这是关于 $`(\hat x_0,\hat\epsilon)`$ 的二元线性方程组，用消元法解：
+
+- 第一式乘 $`c_\epsilon`$，减去第二式乘 $`\sigma`$，$`\hat\epsilon`$ 消掉：$`(\alpha c_\epsilon-\sigma c_x)\,\hat x_0=c_\epsilon x_u-\sigma\hat y`$。
+- 第二式乘 $`\alpha`$，减去第一式乘 $`c_x`$，$`\hat x_0`$ 消掉：$`(\alpha c_\epsilon-\sigma c_x)\,\hat\epsilon=\alpha\hat y-c_x x_u`$。
+
+两式左边是同一个系数，即方程组的行列式，记作 $`\Delta`$。除过去：
 
 ```math
 \hat x_0=\frac{c_\epsilon\,x_u-\sigma\,\hat y}{\Delta},\qquad \hat\epsilon=\frac{\alpha\,\hat y-c_x\,x_u}{\Delta},\qquad \Delta=\alpha c_\epsilon-\sigma c_x .
@@ -130,7 +153,9 @@ v=\frac{d x_u}{dt}=-\frac{d x_u}{du}=-\dot\alpha_u\,x_0-\dot\sigma_u\,\epsilon .
 - **$`v`$ 行**在 VP 路径上 $`\alpha^2+\sigma^2=1`$，化为 $`\hat x_0=\alpha x_u-\sigma\widehat v_{\mathrm{VP}}`$、$`\hat\epsilon=\sigma x_u+\alpha\widehat v_{\mathrm{VP}}`$。
 - **FM 行**在线性路径上 $`\dot\alpha=-1,\dot\sigma=1`$，$`\Delta=-\sigma-\alpha=-1`$，化为 $`\hat x_0=x_u+u\,\hat v`$、$`\hat\epsilon=x_u-(1-u)\,\hat v`$。离数据端还剩 $`u`$ 的时间，沿预测速度走完就是 $`\hat x_0`$；离噪声端有 $`1-u`$，倒着走回去就是 $`\hat\epsilon`$。
 
-五种目标之间的任意两两换算，都可以经过 $`(\hat x_0,\hat\epsilon)`$ 中转。换算存在的条件是 $`\Delta\neq0`$，即目标 $`(c_x,c_\epsilon)`$ 与输入 $`(\alpha,\sigma)`$ 不平行：一个与 $`x_u`$ 成比例的“目标”不携带任何新信息。
+用手算样本核对 $`v`$ 行：网络若恰好输出真值 $`-1`$，则 $`\hat x_0=0.6\times2-0.8\times(-1)=2`$，$`\hat\epsilon=0.8\times2+0.6\times(-1)=1`$，正是原来的 $`(x_0,\epsilon)`$。
+
+五种目标之间的任意两两换算，都可以经过 $`(\hat x_0,\hat\epsilon)`$ 中转。换算存在的条件是 $`\Delta\neq0`$，即系数向量 $`(c_x,c_\epsilon)`$ 与 $`(\alpha,\sigma)`$ 不平行。平行时目标只是 $`x_u`$ 的倍数，网络已经看到了 $`x_u`$，这样的目标不提供新信息。
 
 **直觉：** $`x_0`$ 与 $`\epsilon`$ 是两个未知量，$`x_u`$ 是它们的一个已知线性组合，所以只剩一个自由度。网络输出任何一个与 $`x_u`$ 不平行的线性组合，都恰好补上这一个自由度。五种参数化是同一个自由度的五种坐标。
 
@@ -148,7 +173,7 @@ VP 路径满足 $`\alpha^2+\sigma^2=1`$，可以写 $`\alpha=\cos\varphi,\ \sigm
 \frac{d x_u}{d\varphi}=-\sin\varphi\,x_0+\cos\varphi\,\epsilon=V_{\mathrm{VP}} ,
 ```
 
-$`\varphi`$ 从数据端的 $`0`$ 增大到噪声端的 $`\pi/2`$，与 $`u`$ 同向。所以 **$`V_{\mathrm{VP}}`$ 是 VP 路径以角度 $`\varphi`$ 为时间时的速度**，方向指向噪声端；按生成方向计的 FM 速度是 $`-V_{\mathrm{VP}}`$。“$`v`$”这个名字（velocity）来源于此，它与 07 章的速度预测是同一类目标，只是路径是圆弧而非直线，符号不影响下面的任何权重。
+$`\varphi`$ 从数据端的 $`0`$ 增大到噪声端的 $`\pi/2`$，与 $`u`$ 同向。所以 **$`V_{\mathrm{VP}}`$ 是 VP 路径以角度 $`\varphi`$ 为时间时的速度**，方向指向噪声端；按生成方向计的 FM 速度是 $`-V_{\mathrm{VP}}`$。“$`v`$”这个名字（velocity）来源于此。它与 07 章的速度预测是同一类目标，区别是路径为圆弧而非直线。两者差的负号在平方误差里消失，不影响下面的任何权重。
 
 ![左图在以 x0 系数和 ε 系数为坐标的平面上画出四个箭头：x0 沿横轴，ε 沿纵轴，x_u 位于单位圆弧上与横轴夹角 φ，V_VP 与 x_u 垂直；右图显示换算误差放大倍数随 log SNR 的变化：ε 预测换 x0 的放大倍数 σ/α 在噪声端升到几百，x0 预测换 ε 的放大倍数 α/σ 在数据端升到几百，v 预测的两条曲线始终不超过 1](../assets/book08-rotation.png)
 
@@ -183,7 +208,9 @@ for alpha, sigma in [(0.6, 0.8), (0.3, 0.7)]:     # VP 路径；线性路径
 
 ### 3.1 推导
 
-记 $`\delta x_0=\hat x_0-x_0`$、$`\delta\epsilon=\hat\epsilon-\epsilon`$。隐含预测与真值都满足同一个合成关系：
+目标：网络犯了一次错，这次错误用五种目标分别打分，得分之间差多少倍？
+
+记 $`\delta x_0=\hat x_0-x_0`$、$`\delta\epsilon=\hat\epsilon-\epsilon`$，前缀 $`\delta`$ 在本章表示“预测减真值”。隐含预测与真值都满足同一个合成关系：
 
 ```math
 \alpha\,\hat x_0+\sigma\,\hat\epsilon=x_u=\alpha\,x_0+\sigma\,\epsilon .
@@ -209,7 +236,15 @@ for alpha, sigma in [(0.6, 0.8), (0.3, 0.7)]:     # VP 路径；线性路径
 
 这是一个**逐样本的恒等式**，不需要取期望，也不依赖网络好坏。$`w_y`$ 只依赖噪声水平，称为该目标的**隐式权重**：对目标 $`y`$ 做无权重 MSE，等价于对 $`x_0`$ 误差乘上 $`w_y`$ 的加权 MSE。
 
-逐个代入：
+**算一个数。** 沿用手算样本，网络输出 $`\widehat v_{\mathrm{VP}}=-0.9`$，真值是 $`-1`$。换算得 $`\hat x_0=1.2+0.72=1.92`$、$`\hat\epsilon=1.6-0.54=1.06`$，所以 $`\delta x_0=-0.08`$、$`\delta\epsilon=0.06`$，恰好满足 $`\delta\epsilon=-0.75\,\delta x_0`$。同一次错误的三个得分是：
+
+| 按什么打分 | 平方误差 | 除以 $`x_0`$ 的平方误差 |
+| --- | --- | --- |
+| $`x_0`$ | $`0.08^2=0.0064`$ | $`1`$ |
+| ε | $`0.06^2=0.0036`$ | $`0.5625=S`$ |
+| $`v`$ | $`0.1^2=0.0100`$ | $`1.5625=1+S`$ |
+
+最后一列与 §2.4 代码的第一组输出相同。下面把各目标的 $`\Delta`$ 代进 $`w_y=\Delta^2/\sigma^2`$，得到一般公式。
 
 - **$`x_0`$：** $`\Delta=-\sigma`$，$`w=1`$。
 - **ε：** $`\Delta=\alpha`$，$`w=\alpha^2/\sigma^2=S`$。
@@ -217,7 +252,7 @@ for alpha, sigma in [(0.6, 0.8), (0.3, 0.7)]:     # VP 路径；线性路径
 - **$`v`$：** $`\Delta=\alpha^2+\sigma^2`$，$`w=(\alpha^2+\sigma^2)^2/\sigma^2`$。VP 路径上 $`w=1/\sigma^2=1+S`$。
 - **FM 速度：** $`\Delta=\sigma\dot\alpha-\alpha\dot\sigma`$。线性路径上 $`\Delta=-1`$，$`w=1/\sigma^2`$；又因为 $`\alpha+\sigma=1`$ 给出 $`1/\sigma=(\alpha+\sigma)/\sigma=1+\alpha/\sigma=1+\sqrt S`$，所以 $`w=(1+\sqrt S)^2`$。
 
-FM 速度在一般路径上还有一个紧凑写法。把 $`\Delta`$ 提出 $`\alpha\sigma`$：$`\Delta=\alpha\sigma\,(\dot\alpha/\alpha-\dot\sigma/\sigma)`$，而 $`\dot\ell=\tfrac{d}{du}\log(\alpha^2/\sigma^2)=2(\dot\alpha/\alpha-\dot\sigma/\sigma)`$，所以 $`\Delta=\alpha\sigma\dot\ell/2`$，$`w=\Delta^2/\sigma^2`$ 化为
+FM 速度在一般路径上还有一个紧凑写法，它能显示权重与日程快慢的关系。把 $`\Delta`$ 提出 $`\alpha\sigma`$：$`\Delta=\alpha\sigma\,(\dot\alpha/\alpha-\dot\sigma/\sigma)`$，而 $`\dot\ell=\tfrac{d}{du}\log(\alpha^2/\sigma^2)=2(\dot\alpha/\alpha-\dot\sigma/\sigma)`$，所以 $`\Delta=\alpha\sigma\dot\ell/2`$，$`w=\Delta^2/\sigma^2`$ 化为
 
 ```math
 w_{\mathrm{FM}}=\frac{\alpha^2\,\dot\ell^{\,2}}{4}.
@@ -253,11 +288,21 @@ w_{\mathrm{FM}}=\frac{\alpha^2\,\dot\ell^{\,2}}{4}.
 
 如果网络能对每个 $`(x_u,u)`$ 独立输出任意值，那么任何处处为正的权重都给出同一个最优解：加权 MSE 在每个 $`u`$ 上分别被条件期望最小化，权重只是在各 $`u`$ 的损失前乘了一个正数，不移动最小值点。权重起作用是因为所有噪声水平**共享同一组参数**，训练步数有限，梯度大的噪声水平会占用更多容量。
 
-一个能手算的例子：两个时刻等概率出现，$`(\alpha,\sigma)`$ 分别为 $`(0.6,0.8)`$ 与 $`(0.8,0.6)`$，样本固定为 $`x_0=2,\epsilon=1`$，$`v`$ 标签分别为 $`0.6-1.6=-1`$ 与 $`0.8-1.2=-0.4`$。限制预测器只能对两个时刻输出同一个常数 $`\theta`$。目标 $`\sum_i\lambda_i(\theta-V_i)^2`$ 对 $`\theta`$ 求导置零，得加权平均 $`\theta^\star=\sum_i\lambda_iV_i/\sum_i\lambda_i`$。按 §3.1，无权重 $`v`$ 损失的 $`\lambda=(1,1)`$，$`\theta^\star=-0.7`$；无权重 ε 损失换到 $`v`$ 误差上是 $`\lambda_i=\alpha_i^2=(0.36,0.64)`$，$`\theta^\star=-0.616`$；无权重 $`x_0`$ 损失是 $`\lambda_i=\sigma_i^2=(0.64,0.36)`$，$`\theta^\star=-0.784`$。同一个受限模型，三种“无权重”损失给出三个不同的最优解。这个例子的可运行版本见阅读卡[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)。
+一个能手算的例子。两个时刻等概率出现，$`(\alpha,\sigma)`$ 分别为 $`(0.6,0.8)`$ 与 $`(0.8,0.6)`$，样本固定为 $`x_0=2,\epsilon=1`$，$`v`$ 标签分别为 $`V_1=0.6-1.6=-1`$ 与 $`V_2=0.8-1.2=-0.4`$。把网络限制到极端：它对两个时刻只能输出同一个常数 $`\theta`$，两个标签无法同时满足，只能折中。
+
+设第 $`i`$ 个时刻的 $`v`$ 误差带权重 $`\lambda_i`$。目标 $`\sum_i\lambda_i(\theta-V_i)^2`$ 对 $`\theta`$ 求导置零，得加权平均 $`\theta^\star=\sum_i\lambda_iV_i/\sum_i\lambda_i`$。由 §2.2 的 $`v`$ 行，$`\delta\epsilon=\alpha\,\delta v`$、$`\delta x_0=-\sigma\,\delta v`$，所以三种“无权重”损失对应三组 $`\lambda_i`$：
+
+| 无权重损失 | 乘在 $`v`$ 误差上的 $`(\lambda_1,\lambda_2)`$ | 最优常数 $`\theta^\star`$ |
+| --- | --- | --- |
+| $`v`$ | $`(1,1)`$ | $`-0.7`$ |
+| ε | $`\alpha_i^2=(0.36,0.64)`$ | $`-0.36-0.256=-0.616`$ |
+| $`x_0`$ | $`\sigma_i^2=(0.64,0.36)`$ | $`-0.64-0.144=-0.784`$ |
+
+同一个受限模型得到三个不同的最优解：ε 损失偏向噪声小的第二个时刻，$`x_0`$ 损失偏向噪声大的第一个时刻。这个例子的可运行版本见阅读卡[预测目标与损失权重](../readings/prediction-and-loss-weighting.md)。
 
 ### 3.4 两件事要分开：权重，与网络输出什么
 
-§3.1 的恒等式说明：**让同一个网络输出 $`\hat y`$，再配上匹配的权重 $`\lambda_x/w_y`$，得到的损失作为参数 $`\theta`$ 的函数完全相同**，梯度也相同。所以“ε 预测加权重 $`1/S`$”与“$`x_0`$ 预测无权重”在把换算层算作网络一部分时是同一个优化问题。
+§3.1 的恒等式说明：**让同一个网络输出 $`\hat y`$，再配上匹配的权重 $`\lambda_x/w_y`$，得到的损失作为参数 $`\theta`$ 的函数完全相同**，梯度也相同。所以“ε 预测加权重 $`1/S`$”与“$`x_0`$ 预测无权重”在把换算层算作网络一部分时是同一个优化问题。§3.1 的数字可以核对：$`0.0036/0.5625=0.0064`$。
 
 实际比较不同参数化时，变的是“网络的原始输出层直接表示什么”。这带来两个与权重无关的差别：
 
@@ -280,7 +325,7 @@ w_{\mathrm{FM}}=\frac{\alpha^2\,\dot\ell^{\,2}}{4}.
 \hat x_0=\frac{x_u-\sigma\hat\epsilon}{\alpha}\quad\Longrightarrow\quad \delta x_0=-\frac{\sigma}{\alpha}\,\delta\epsilon ,
 ```
 
-网络输出的误差被放大 $`\sigma/\alpha=S^{-1/2}`$ 倍，在 $`\alpha\to0`$ 时发散。采样的第一步正是从这里出发的。
+网络输出的误差被放大 $`\sigma/\alpha=S^{-1/2}`$ 倍，在 $`\alpha\to0`$ 时发散。DDPM 线性日程的最后一步 $`\alpha=0.00635`$，放大约 157 倍：ε 只错 $`0.01`$，$`\hat x_0`$ 就错 $`1.57`$，而像素的整个范围才是 $`[-1,1]`$。采样的第一步正是从这里出发的。
 
 **$`x_0`$ 预测在数据端退化。** $`\sigma=0`$ 时 $`x_u=\alpha\,x_0`$，标签是输入的已知倍数。换回 $`\hat\epsilon=(x_u-\alpha\hat x_0)/\sigma`$ 时误差放大 $`\alpha/\sigma=S^{1/2}`$ 倍。采样器用的 score 或 ODE 右端在低噪声处对这个量敏感。
 
@@ -292,7 +337,7 @@ VP 路径上，$`v`$ 行的换算是
 \hat x_0=\alpha\,x_u-\sigma\,\widehat v_{\mathrm{VP}},\qquad \hat\epsilon=\sigma\,x_u+\alpha\,\widehat v_{\mathrm{VP}} .
 ```
 
-没有除法。输出误差 $`\delta v`$ 传到 $`\hat x_0`$ 乘 $`\sigma\le1`$，传到 $`\hat\epsilon`$ 乘 $`\alpha\le1`$，在整个路径上都不放大（§2.3 图右的两条绿线）。
+没有除法。输出误差 $`\delta v`$ 传到 $`\hat x_0`$ 乘 $`\sigma\le1`$，传到 $`\hat\epsilon`$ 乘 $`\alpha\le1`$，在整个路径上都不放大（§2.3 图右的两条绿线）。上面那个 $`0.01`$ 的误差，换到 $`\hat x_0`$ 仍不超过 $`0.01`$。
 
 标签本身在两端分别是
 
@@ -300,11 +345,21 @@ VP 路径上，$`v`$ 行的换算是
 \alpha=0:\ V_{\mathrm{VP}}=-x_0;\qquad \sigma=0:\ V_{\mathrm{VP}}=\epsilon .
 ```
 
-噪声端输入是纯噪声 $`x_u=\epsilon`$，与 $`x_0`$ 独立，标签 $`-x_0`$ 无法从输入抄出来；最优预测是 $`-\mathbb E[x_0]`$（有条件 $`c`$ 时是 $`-\mathbb E[x_0\mid c]`$），这正是“从纯噪声出发的第一步应该朝数据均值走”。数据端输入是 $`x_0`$，标签 $`\epsilon`$ 与输入独立，最优预测是 0。两端的标签都与输入独立；在中间的噪声水平上，$`V_{\mathrm{VP}}`$ 在系数平面里垂直于 $`x_u`$（§2.3 的几何）。网络在任何噪声水平都不能靠抄输入来降低损失。
+噪声端输入是纯噪声 $`x_u=\epsilon`$，与 $`x_0`$ 独立，标签 $`-x_0`$ 无法从输入抄出来；最优预测是 $`-\mathbb E[x_0]`$（有条件 $`c`$ 时是 $`-\mathbb E[x_0\mid c]`$），这正是“从纯噪声出发的第一步应该朝数据均值走”。数据端输入是 $`x_0`$，标签 $`\epsilon`$ 与输入独立，最优预测是 0。两端的标签都与输入独立，抄输入没有用。
+
+中间的噪声水平看相关性。设数据每维均值为 0、方差为 $`s^2`$，由 $`x_0`$ 与 $`\epsilon`$ 独立，
+
+```math
+\mathrm{Cov}(V_{\mathrm{VP}},x_u)=\mathrm{Cov}(\alpha\epsilon-\sigma x_0,\ \alpha x_0+\sigma\epsilon)=\alpha\sigma-\sigma\alpha\,s^2=\alpha\sigma\,(1-s^2).
+```
+
+数据归一化到 $`s=1`$ 时协方差处处为零：标签与输入不相关，把输入乘任何倍数抄到输出都降不了损失。这就是 §2.3 里“垂直”的统计含义。
 
 **直觉：** ε 和 $`x_0`$ 是固定的两个方向，输入 $`x_u`$ 从其中一个转向另一个，总有一端与目标重合。$`v`$ 跟着输入一起转，始终与它垂直，所以没有重合的时刻。
 
 ### 4.3 另一个角度：最优损失是否随噪声水平变化
+
+本节算一个下限：网络完美时，各目标还剩多少损失？某个噪声水平的损失天然接近零时，它在总损失里占比很小，容易被训练忽略。
 
 设数据每维是 $`\mathcal N(0,1)`$，路径是 VP。$`(x_0,x_u)`$ 联合高斯，$`\mathrm{Var}(x_u)=\alpha^2+\sigma^2=1`$，$`\mathrm{Cov}(x_0,x_u)=\alpha`$。高斯条件方差公式给出
 
@@ -318,7 +373,7 @@ VP 路径上，$`v`$ 行的换算是
 \epsilon:\ S\,\sigma^2=\alpha^2;\qquad v:\ (1+S)\,\sigma^2=\alpha^2+\sigma^2=1 .
 ```
 
-§3.2 图右画的就是这三条曲线：$`x_0`$ 预测的最优损失从 1 降到 0，ε 预测从 0 升到 1，**$`v`$ 预测在所有噪声水平都等于 1**。对单位方差数据，$`v`$ 预测把每个噪声水平变成难度相同的回归任务，没有哪一段因为损失天然接近零而被忽略。
+在 $`(\alpha,\sigma)=(0.6,0.8)`$ 处，三者依次是 $`0.64`$、$`0.36`$、$`1`$。§3.2 图右画的就是这三条曲线：$`x_0`$ 预测的最优损失从 1 降到 0，ε 预测从 0 升到 1，**$`v`$ 预测在所有噪声水平都等于 1**。对单位方差数据，$`v`$ 预测把每个噪声水平变成难度相同的回归任务，没有哪一段因为损失天然接近零而被忽略。
 
 线性路径不满足 $`\alpha^2+\sigma^2=1`$，同一个条件方差公式里 $`\mathrm{Var}(x_u)=\alpha^2+\sigma^2`$ 留在分母：
 
@@ -340,7 +395,7 @@ VP 路径上，$`v`$ 行的换算是
 
 ### 5.1 问题
 
-EDM（Karras et al., 2022）用 VE 写法：$`x=x_0+n`$（原文把干净数据记作 $`y`$），$`n\sim\mathcal N(0,\bar\sigma^2I)`$，噪声标准差 $`\bar\sigma`$ 的范围是 0.002 到 80（原文写作 $`\sigma`$；本章加横线，与 VP 的 $`\sigma_u`$ 区分）。对应本章记号 $`n=\bar\sigma\epsilon`$、$`\alpha=1`$、$`S=1/\bar\sigma^2`$。记数据每维的标准差为 $`\sigma_{\mathrm{data}}`$（EDM 对缩放到 $`[-1,1]`$ 的图像取 0.5）。
+EDM（Karras et al., 2022）用 VE 写法：$`x=x_0+n`$（原文把干净数据记作 $`y`$），$`n\sim\mathcal N(0,\bar\sigma^2I)`$，噪声标准差 $`\bar\sigma`$ 的范围是 0.002 到 80（原文写作 $`\sigma`$；本章加横线，与 VP 的 $`\sigma_u`$ 区分）。对应本章记号 $`n=\bar\sigma\epsilon`$、$`\alpha=1`$、$`S=1/\bar\sigma^2`$；本节的 $`x`$ 都指带噪输入。记数据每维的标准差为 $`\sigma_{\mathrm{data}}`$（EDM 对缩放到 $`[-1,1]`$ 的图像取 0.5）。
 
 直接把 $`x`$ 喂给网络并回归某个固定目标，会遇到两个尺度问题：
 
@@ -356,6 +411,8 @@ D_\theta(x;\bar\sigma)=c_{\mathrm{skip}}(\bar\sigma)\,x+c_{\mathrm{out}}(\bar\si
 $`D_\theta`$ 是去噪器，即本章的 $`\hat x_0`$；$`F_\theta`$ 是原始网络。$`c_{\mathrm{in}}`$ 缩放输入，$`c_{\mathrm{skip}}`$ 是一条从输入直通输出的跳连，$`c_{\mathrm{out}}`$ 缩放网络输出，$`c_{\mathrm{noise}}`$ 把 $`\bar\sigma`$ 变成网络的条件输入。§2 的五种参数化都是这个形式的特例：ε 预测是 $`c_{\mathrm{skip}}=1,c_{\mathrm{out}}=-\bar\sigma`$；$`x_0`$ 预测是 $`c_{\mathrm{skip}}=0,c_{\mathrm{out}}=1`$。问题变成：这四个函数应该取什么？
 
 ### 5.2 推导
+
+思路是把去噪损失改写成“原始网络 $`F_\theta`$ 在拟合什么”，再要求 $`F_\theta`$ 看到的输入和要拟合的目标都是单位尺度，系数就被解出来了。
 
 训练损失是加权去噪损失
 
@@ -375,7 +432,7 @@ D_\theta-x_0=c_{\mathrm{out}}\Big[F_\theta-\underbrace{\frac{x_0-c_{\mathrm{skip
 \mathbb E_{\bar\sigma,x_0,n}\Big[\underbrace{\lambda(\bar\sigma)\,c_{\mathrm{out}}(\bar\sigma)^2}_{\text{有效权重}}\ \Vert F_\theta(c_{\mathrm{in}}(x_0+n);c_{\mathrm{noise}})-F^\star\Vert^2\Big].
 ```
 
-$`F^\star`$ 是原始网络真正要拟合的目标。现在提三个要求。
+$`F^\star`$ 是原始网络真正要拟合的目标。现在提三个要求。下面的 $`\mathrm{Var}`$ 都指每一维的方差，数据已减去均值。
 
 **要求一：网络输入单位方差。** $`x_0`$ 与 $`n`$ 独立，方差相加：
 
@@ -400,8 +457,10 @@ $`F^\star`$ 是原始网络真正要拟合的目标。现在提三个要求。
 $`c_{\mathrm{out}}^2`$ 是 $`c_{\mathrm{skip}}`$ 的开口向上的二次函数，驻点是最小值。代回去，用 $`1-c_{\mathrm{skip}}=\bar\sigma^2/(\bar\sigma^2+\sigma_{\mathrm{data}}^2)`$：
 
 ```math
-c_{\mathrm{out}}^2=\frac{\sigma^4\sigma_{\mathrm{data}}^2+\sigma_{\mathrm{data}}^4\sigma^2}{(\sigma^2+\sigma_{\mathrm{data}}^2)^2}=\frac{\sigma^2\sigma_{\mathrm{data}}^2}{\sigma^2+\sigma_{\mathrm{data}}^2}\quad\Longrightarrow\quad c_{\mathrm{out}}(\sigma)=\frac{\sigma\,\sigma_{\mathrm{data}}}{\sqrt{\sigma^2+\sigma_{\mathrm{data}}^2}} .
+c_{\mathrm{out}}^2=\frac{\bar\sigma^4\sigma_{\mathrm{data}}^2+\sigma_{\mathrm{data}}^4\bar\sigma^2}{(\bar\sigma^2+\sigma_{\mathrm{data}}^2)^2}=\frac{\bar\sigma^2\sigma_{\mathrm{data}}^2}{\bar\sigma^2+\sigma_{\mathrm{data}}^2}\quad\Longrightarrow\quad c_{\mathrm{out}}(\bar\sigma)=\frac{\bar\sigma\,\sigma_{\mathrm{data}}}{\sqrt{\bar\sigma^2+\sigma_{\mathrm{data}}^2}} .
 ```
+
+第二个等号从分子提出 $`\bar\sigma^2\sigma_{\mathrm{data}}^2`$，剩下的 $`\bar\sigma^2+\sigma_{\mathrm{data}}^2`$ 与分母约掉一次。
 
 **权重。** 有效权重是 $`\lambda\,c_{\mathrm{out}}^2`$。目标已经单位方差，再让各噪声水平的有效权重相等：
 
@@ -415,6 +474,16 @@ c_{\mathrm{out}}^2=\frac{\sigma^4\sigma_{\mathrm{data}}^2+\sigma_{\mathrm{data}}
 
 三个要求用到的只有数据的方差 $`\sigma_{\mathrm{data}}^2`$ 和独立性，与数据分布的形状无关。
 
+**算三个噪声级。** 取 $`\sigma_{\mathrm{data}}=0.5`$，样本 $`x_0=0.5`$、$`\epsilon=1`$，即 $`x=0.5+\bar\sigma`$：
+
+| $`\bar\sigma`$ | 输入 $`x`$ | $`c_{\mathrm{in}}`$ | $`c_{\mathrm{skip}}`$ | $`c_{\mathrm{out}}`$ | $`\lambda=1/c_{\mathrm{out}}^2`$ | $`F^\star=(x_0-c_{\mathrm{skip}}x)/c_{\mathrm{out}}`$ |
+| --- | --- | --- | --- | --- | --- | --- |
+| $`0.05`$ | $`0.55`$ | $`1.990`$ | $`0.990`$ | $`0.0498`$ | $`404`$ | $`-0.896`$ |
+| $`0.5`$ | $`1.0`$ | $`1.414`$ | $`0.5`$ | $`0.354`$ | $`8`$ | $`0`$ |
+| $`5`$ | $`5.5`$ | $`0.199`$ | $`0.0099`$ | $`0.498`$ | $`4.04`$ | $`0.896`$ |
+
+噪声级跨了 100 倍，网络的目标始终是 1 左右的数。噪声级趋于 0 时 $`F^\star\to-\epsilon=-1`$，趋于无穷时 $`F^\star\to x_0/\sigma_{\mathrm{data}}=1`$：网络在“预测噪声”和“预测数据”之间自动切换。
+
 ### 5.3 直觉：网络只学线性去噪器剩下的残差
 
 $`c_{\mathrm{skip}}=\sigma_{\mathrm{data}}^2/(\bar\sigma^2+\sigma_{\mathrm{data}}^2)`$ 有一个更直接的读法。如果数据是高斯 $`\mathcal N(0,\sigma_{\mathrm{data}}^2I)`$，最优去噪器恰好是 $`\mathbb E[x_0\mid x]=c_{\mathrm{skip}}\,x`$（与 §4.3 相同的高斯条件期望），对应的后验方差恰好是 $`c_{\mathrm{out}}^2=\bar\sigma^2\sigma_{\mathrm{data}}^2/(\bar\sigma^2+\sigma_{\mathrm{data}}^2)`$。所以
@@ -423,9 +492,17 @@ $`c_{\mathrm{skip}}=\sigma_{\mathrm{data}}^2/(\bar\sigma^2+\sigma_{\mathrm{data}
 F^\star=\frac{x_0-c_{\mathrm{skip}}\,x}{c_{\mathrm{out}}}=\frac{\text{真值}-\text{最优线性去噪}}{\text{线性去噪的残差标准差}} .
 ```
 
-**EDM 让跳连承担“只知道数据方差时能做到的最好去噪”，网络只负责线性去噪做不到的部分，并且这部分被标准化到单位方差。** 两端的行为也因此合理（下图左）：$`\bar\sigma\ll\sigma_{\mathrm{data}}`$ 时 $`c_{\mathrm{skip}}\to1,\ c_{\mathrm{out}}\to\bar\sigma`$，输出等于输入加一个量级为 $`\bar\sigma`$ 的修正，网络实际在预测噪声；$`\bar\sigma\gg\sigma_{\mathrm{data}}`$ 时 $`c_{\mathrm{skip}}\to0,\ c_{\mathrm{out}}\to\sigma_{\mathrm{data}}`$，输入基本是噪声，被丢掉，网络直接预测 $`x_0`$。这与 $`v`$ 预测在两端的行为相同。
+**EDM 让跳连承担“只知道数据方差时能做到的最好去噪”，网络只负责线性去噪做不到的部分，并且这部分被标准化到单位方差。** 两端的行为也因此合理（下图左）：
 
-取 $`\sigma_{\mathrm{data}}=1`$ 时两者完全一致。此时 $`c_{\mathrm{in}}x=(x_0+\bar\sigma\epsilon)/\sqrt{1+\bar\sigma^2}`$。令 $`\alpha_u=1/\sqrt{1+\bar\sigma^2}`$、$`\sigma_u=\bar\sigma/\sqrt{1+\bar\sigma^2}`$，它们满足 $`\alpha_u^2+\sigma_u^2=1`$ 与 $`\sigma_u/\alpha_u=\bar\sigma`$，所以网络输入就是 VP 的 $`x_u=\alpha_uy+\sigma_u\epsilon`$。目标 $`F^\star=(x_0-c_{\mathrm{skip}}x)/c_{\mathrm{out}}`$ 中，$`c_{\mathrm{skip}}=1/(1+\bar\sigma^2)`$ 使分子为 $`x_0-(x_0+\bar\sigma\epsilon)/(1+\bar\sigma^2)=(\bar\sigma^2x_0-\bar\sigma\epsilon)/(1+\bar\sigma^2)`$，分母 $`c_{\mathrm{out}}=\bar\sigma/\sqrt{1+\bar\sigma^2}`$：
+- $`\bar\sigma\ll\sigma_{\mathrm{data}}`$ 时 $`c_{\mathrm{skip}}\to1,\ c_{\mathrm{out}}\to\bar\sigma`$：输入已经很干净，照抄再加一个量级为 $`\bar\sigma`$ 的修正。
+- $`\bar\sigma\gg\sigma_{\mathrm{data}}`$ 时 $`c_{\mathrm{skip}}\to0,\ c_{\mathrm{out}}\to\sigma_{\mathrm{data}}`$：输入基本是噪声，被丢掉，网络直接预测 $`x_0`$。
+
+这与 $`v`$ 预测在两端的行为相同。
+
+取 $`\sigma_{\mathrm{data}}=1`$ 时两者完全一致，分输入和目标两步核对。
+
+- **输入。** $`c_{\mathrm{in}}x=(x_0+\bar\sigma\epsilon)/\sqrt{1+\bar\sigma^2}`$。令 $`\alpha_u=1/\sqrt{1+\bar\sigma^2}`$、$`\sigma_u=\bar\sigma/\sqrt{1+\bar\sigma^2}`$，它们满足 $`\alpha_u^2+\sigma_u^2=1`$，所以网络输入就是 VP 的 $`x_u=\alpha_u\,x_0+\sigma_u\epsilon`$。
+- **目标。** $`c_{\mathrm{skip}}=1/(1+\bar\sigma^2)`$，$`F^\star`$ 的分子是 $`x_0-(x_0+\bar\sigma\epsilon)/(1+\bar\sigma^2)=(\bar\sigma^2x_0-\bar\sigma\epsilon)/(1+\bar\sigma^2)`$，分母是 $`c_{\mathrm{out}}=\bar\sigma/\sqrt{1+\bar\sigma^2}`$：
 
 ```math
 F^\star=\frac{\bar\sigma^2x_0-\bar\sigma\epsilon}{1+\bar\sigma^2}\cdot\frac{\sqrt{1+\bar\sigma^2}}{\bar\sigma}=\frac{\bar\sigma\,x_0-\epsilon}{\sqrt{1+\bar\sigma^2}}=\sigma_u\,x_0-\alpha_u\,\epsilon=-V_{\mathrm{VP}} .
@@ -441,15 +518,15 @@ F^\star=\frac{\bar\sigma^2x_0-\bar\sigma\epsilon}{1+\bar\sigma^2}\cdot\frac{\sqr
 import torch
 torch.manual_seed(0)
 sigma_data, N = 0.5, 200_000
-y = sigma_data * torch.sign(torch.randn(N))       # 双峰数据，标准差 σ_data
+x0 = sigma_data * torch.sign(torch.randn(N))      # 双峰数据，标准差 σ_data
 for sigma in [0.01, 0.5, 20.0]:                   # sigma 即噪声级 σ̄
     n = sigma * torch.randn(N)                    # n ~ N(0, σ̄²)
-    x = y + n                                     # 带噪输入
+    x = x0 + n                                    # 带噪输入
     total = sigma**2 + sigma_data**2
     c_in = total**-0.5
     c_skip = sigma_data**2 / total
     c_out = sigma * sigma_data * total**-0.5
-    F_target = (y - c_skip * x) / c_out           # 网络 F_θ 的回归目标 F*
+    F_target = (x0 - c_skip * x) / c_out          # 网络 F_θ 的回归目标 F*
     print(f"sigma={sigma:5.2f}  std(c_in x)={(c_in * x).std():.3f}  std(F*)={F_target.std():.3f}"
           f"  std(x)={x.std():.3f}  std(n)={n.std():.3f}")
 ```
@@ -462,7 +539,7 @@ for sigma in [0.01, 0.5, 20.0]:                   # sigma 即噪声级 σ̄
 - **$`\sigma_{\mathrm{data}}`$ 取错会怎样？** 输入与目标的方差偏离 1，偏离的倍数随噪声水平变化，预条件化只完成了一部分。潜空间模型的缩放因子（[11 章](11-latent-tokenizers.md)）做的是同一件事的另一半：把潜变量缩放到单位方差附近。
 - **为什么还要 $`\lambda=1/c_{\mathrm{out}}^2`$ 以外的东西？** 有效权重相等只保证初始损失均衡，不保证每个噪声水平同样值得学。EDM 另外用噪声水平的采样分布 $`\ln\bar\sigma\sim\mathcal N(-1.2,1.2^2)`$ 把训练集中到中等噪声，这属于 §7 的 $`\rho`$。
 
-**推导起点：** 把 $`D_\theta=c_{\mathrm{skip}}x+c_{\mathrm{out}}F_\theta`$ 代入 $`\Vert D_\theta-y\Vert^2`$，提出 $`c_{\mathrm{out}}`$。
+**推导起点：** 把 $`D_\theta=c_{\mathrm{skip}}x+c_{\mathrm{out}}F_\theta`$ 代入 $`\Vert D_\theta-x_0\Vert^2`$，提出 $`c_{\mathrm{out}}`$。
 
 ## 6. 噪声日程与终端 SNR
 
@@ -470,11 +547,11 @@ for sigma in [0.01, 0.5, 20.0]:                   # sigma 即噪声级 σ̄
 
 噪声日程是时间到噪声水平的映射 $`u\mapsto(\alpha_u,\sigma_u)`$。由 §1.2，有内容的部分是 $`u\mapsto\ell_u=\log S_u`$ 这一条单调曲线（下图左）。它在三处起作用：
 
-1. **训练时噪声水平的分布。** 均匀抽 $`u`$ 时，$`\ell`$ 的密度是 $`1/\lvert\dot\ell_u\rvert`$：曲线越平的地方，落在那里的训练样本越多。这是 §7 的内容，结论是日程在训练中的作用可以完全并入 $`\rho`$。
+1. **训练时噪声水平的分布。** 均匀抽 $`u`$ 时，$`\ell`$ 的密度是 $`1/\lvert\dot\ell_u\rvert`$：曲线越平，在那附近停留的时间越长，落在那里的训练样本越多。这是 §7 的内容，结论是日程在训练中的作用可以完全并入 $`\rho`$。
 2. **端点。** 曲线两端的 $`\ell`$ 决定训练覆盖的噪声范围。噪声端是否到达 $`S=0`$ 是本节的主题。
 3. **采样时的步长分配。** 采样器在 $`u`$ 上取等距网格时，日程决定了每一步跨过多少 $`\log S`$。这属于 [09 章](09-samplers.md)；训练日程与采样网格可以不同。
 
-05 章讲过 cosine 日程的动机（线性 $`\beta`$ 日程后段过快地毁掉信息）。在本章的坐标里，这句话的意思是 cosine 日程的 $`\log S`$ 曲线在中段更平，均匀抽 $`u`$ 时中等噪声水平得到更多样本。
+05 章讲过 cosine 日程的动机（线性 $`\beta`$ 日程后段过快地毁掉信息）。在本章的坐标里，这句话的意思是 cosine 日程的 $`\log S`$ 曲线在中段更平，均匀抽 $`u`$ 时中等噪声水平得到更多样本。在 $`\ell=0`$ 处，线性 $`\beta`$ 日程的 $`\lvert\dot\ell\rvert\approx10.5`$，cosine 是 $`2\pi\approx6.3`$，后者在这里的样本密度约为前者的 1.7 倍。
 
 ![左图画出五条 log S 随归一化时间下降的曲线：DDPM 线性 β 日程终点约为负 10，Stable Diffusion 的 scaled-linear 日程终点只到负 5.36（对应终端数据幅度 0.0683），cosine 日程与线性路径在终点急降到负 15 以下，平移缩放后的 SD 日程在终点趋于负无穷。右图是 SD 日程终点全图均值的分布：暗图与亮图各自集中在负 0.034 与正 0.034 附近，标准差约 0.008，两者完全分开；纯噪声起点的均值分布以 0 为中心，落在两者之间](../assets/book08-terminal-snr.png)
 
@@ -494,6 +571,8 @@ Stable Diffusion 的终点是 $`x_T=0.068\,x_0+0.998\,\epsilon`$。0.5% 的 SNR 
 
 ### 6.3 推导：泄漏量按维数放大
 
+名义 SNR 说的是单个像素。单个像素看不清，把一万多个像素平均起来却能看清，就像一份民调里单个回答不可靠，平均值很准。下面算平均之后信噪比涨多少。
+
 看 $`x_T`$ 的全图均值 $`\bar x_T=\tfrac1D\sum_{i=1}^Dx_{T,i}`$，$`D`$ 是总维数。由线性性
 
 ```math
@@ -506,7 +585,12 @@ Stable Diffusion 的终点是 $`x_T=0.068\,x_0+0.998\,\epsilon`$。0.5% 的 SNR 
 \mathrm{SNR}_{\text{均值}}=\frac{\bar\alpha_T\,\mathrm{Var}(\bar x_0)}{(1-\bar\alpha_T)/D}=S_T\cdot D\cdot\mathrm{Var}(\bar x_0).
 ```
 
-Stable Diffusion 的潜变量 $`D=4\times64\times64=16384`$，$`S_T\cdot D=76.7`$。即使 $`\mathrm{Var}(\bar x_0)=0.25`$，均值方向的信噪比也有 19：上图右，暗图与亮图的 $`\bar x_T`$ 分布中心相距 $`2\times0.068\times0.5=0.068`$，各自的标准差只有 $`0.998/\sqrt{16384}=0.0078`$，隔开近 9 个标准差。**在“最后一步”，网络能从输入里几乎确定地读出全图均值。**
+Stable Diffusion 的潜变量 $`D=4\times64\times64=16384`$，$`S_T\cdot D=76.7`$。设暗图的均值是 $`-0.5`$、亮图是 $`+0.5`$，即 $`\mathrm{Var}(\bar x_0)=0.25`$，均值方向的信噪比约为 19。换成图上的距离（上图右）：
+
+- 信号把两类图的 $`\bar x_T`$ 推到 $`\pm0.068\times0.5=\pm0.034`$，相距 $`0.068`$；
+- 噪声平均后的标准差只有 $`0.998/\sqrt{16384}=0.998/128=0.0078`$。
+
+两类图隔开近 9 个标准差。**在“最后一步”，网络能从输入里几乎确定地读出全图均值。**
 
 训练因此教会网络一条捷径：$`x_T`$ 的均值是多少，输出图像的均值就大致是多少。采样时起点是纯噪声，均值总在 0 附近（图中虚线），网络便总是生成均值居中的图像。这就是 Stable Diffusion 1.x/2.x 难以生成纯黑、纯白或强明暗对比图像的原因。同样的论证适用于任何低频分量：对 $`k\times k`$ 的块做平均，噪声方差降 $`k^2`$ 倍，信号基本不变，所以低频信息在高噪声水平下存活得比名义 SNR 显示的久得多。
 
@@ -523,6 +607,8 @@ Lin et al.（2023）给出一组配套修正，前两项属于本章。
 ```
 
 代入 $`t=T`$ 得 $`\bar\alpha_T'=0`$，代入 $`t=1`$ 得 $`\bar\alpha_1'=\bar\alpha_1`$；噪声系数仍是 $`\sqrt{1-\bar\alpha_t'}`$。需要单步 $`\beta_t`$ 时由 $`1-\beta_t'=\bar\alpha_t'/\bar\alpha_{t-1}'`$ 还原。上图左的虚线是变换后的日程，前段与原日程几乎重合，只在末段弯向 $`-\infty`$。
+
+代入 SD 的数值：缩放常数是 $`0.99957/(0.99957-0.06826)=1.0733`$。中点 $`t=500`$ 处 $`0.5269\to(0.5269-0.0683)\times1.0733=0.4923`$，改动很小；$`t=900`$ 处 $`0.1196\to0.0551`$，减半；$`t=1000`$ 处 $`0.0683\to0`$。
 
 ```python
 import torch
@@ -544,7 +630,7 @@ print(root_new[0].item() == root[0].item(), root_new[-1].item())      # 起点�
 
 ### 6.5 延伸：分辨率越高，日程越要向噪声端平移
 
-§6.3 的论证还有一个推论。同一张图从 $`n`$ 个像素放大到 $`m`$ 个像素，低频内容不变，而每个低频分量由更多像素平均得到，噪声方差按 $`n/m`$ 缩小。要在高分辨率下保持低频分量与低分辨率相同的信噪比，需要把名义 SNR 乘以 $`n/m`$：
+§6.3 的论证还有一个推论。同一张图从 $`n`$ 个像素放大到 $`m`$ 个像素（$`n,m`$ 在本小节是像素数），低频内容不变，而每个低频分量由更多像素平均得到，噪声方差按 $`n/m`$ 缩小。要在高分辨率下保持低频分量与低分辨率相同的信噪比，需要把名义 SNR 乘以 $`n/m`$：
 
 ```math
 \ell^{(m)}=\ell^{(n)}-\log\frac{m}{n}.
@@ -556,7 +642,7 @@ print(root_new[0].item() == root[0].item(), root_new[-1].item())      # 起点�
 \frac{u_m}{1-u_m}=r\,\frac{u_n}{1-u_n}\quad\Longrightarrow\quad u_m=\frac{r\,u_n}{1+(r-1)\,u_n},\qquad r=\sqrt{\frac mn}.
 ```
 
-（由 $`u_m(1-u_n)=r\,u_n(1-u_m)`$ 移项得 $`u_m\,(1-u_n+r\,u_n)=r\,u_n`$。）这就是 SD3 的时间步平移公式，展开见 [13 章](13-high-resolution-efficiency.md)。
+（由 $`u_m(1-u_n)=r\,u_n(1-u_m)`$ 移项得 $`u_m\,(1-u_n+r\,u_n)=r\,u_n`$。）例如边长翻倍，$`m/n=4`$、$`r=2`$，低分辨率的 $`u_n=0.5`$ 对应高分辨率的 $`u_m=1/1.5=0.667`$；$`\ell`$ 从 $`0`$ 变成 $`2\log(0.333/0.667)=-1.386=-\log4`$，与上式一致。这就是 SD3 的时间步平移公式，展开见 [13 章](13-high-resolution-efficiency.md)。
 
 **推导起点：** 对 $`x_T=\sqrt{\bar\alpha_T}\,x_0+\sqrt{1-\bar\alpha_T}\,\epsilon`$ 的 $`D`$ 个分量取平均。
 
@@ -570,13 +656,20 @@ print(root_new[0].item() == root[0].item(), root_new[-1].item())      # 起点�
 J(\theta)=\mathbb E_{u\sim\rho}\big[\lambda(u)\,L_y(u)\big]=\int\rho(u)\,\lambda(u)\,L_y(u)\,du .
 ```
 
-第二个等号只是期望的定义。$`\rho`$ 与 $`\lambda`$ 以乘积出现：**多抽某个时间两倍，与把它的损失权重翻倍，定义的是同一个目标函数。** 把均匀采样加权重 $`\lambda=\pi(u)`$ 换成按 $`\pi(u)`$ 采样加权重 1，期望梯度不变。
+第二个等号只是期望的定义。$`\rho`$ 与 $`\lambda`$ 以乘积出现：**多抽某个时间两倍，与把它的损失权重翻倍，定义的是同一个目标函数。** 把均匀采样加权重 $`\lambda=\pi(u)`$ 换成按 $`\pi(u)`$ 采样加权重 1，期望梯度不变（$`\pi`$ 是任一概率密度）。
 
-两者的差别在随机梯度的**方差**。按 $`\rho`$ 抽样、乘 $`\lambda`$ 是对积分 $`\int\rho\lambda L_y\,du`$ 的重要性采样估计。把权重大的区域直接多抽，每个 batch 里的样本贡献更均匀；反之，少数落在大权重区域的样本主导梯度，噪声更大。所以实践中倾向于把想要的权重尽量放进 $`\rho`$；EDM 的 $`\ln\bar\sigma`$ 正态采样和 SD3 的 logit-normal 采样都是这种做法。
+**算一个数。** 只有两个时刻，损失固定为 $`0.2`$ 和 $`0.6`$，想让第二个时刻的分量是第一个的 3 倍。
+
+| 做法 | 抽样概率 $`\rho`$ | 权重 $`\lambda`$ | 期望 | 单次抽样的两个可能值 | 标准差 |
+| --- | --- | --- | --- | --- | --- |
+| 靠权重 | $`(\tfrac12,\tfrac12)`$ | $`(1,3)`$ | $`0.1+0.9=1`$ | $`0.2,\ 1.8`$ | $`0.80`$ |
+| 靠采样 | $`(\tfrac14,\tfrac34)`$ | $`(2,2)`$ | $`0.1+0.9=1`$ | $`0.4,\ 1.2`$ | $`0.35`$ |
+
+两种做法的 $`\rho\lambda`$ 都是 $`(0.5,1.5)`$，期望相同，差别在**方差**。把权重大的区域直接多抽，每个样本的贡献更均匀；只靠权重时，少数大权重样本主导梯度，噪声更大。所以实践中倾向于把想要的权重尽量放进 $`\rho`$；EDM 的 $`\ln\bar\sigma`$ 正态采样和 SD3 的 logit-normal 采样都是这种做法。
 
 ### 7.2 推导：换到 $`\log S`$ 坐标，一份配方化成一条曲线
 
-配方之间还差着不同的回归目标和不同的日程。用 §3 把它们也统一掉。
+配方之间还差着不同的回归目标和不同的日程。要让它们可比，得统一计分单位（都用 ε 误差）和横轴（都用 $`\ell=\log S`$）。
 
 第一步，把目标 $`y`$ 的损失换成 ε 误差。由 §3.1，$`\Vert\hat y-y\Vert^2=w_y\Vert\delta x_0\Vert^2`$ 且 $`\Vert\delta\epsilon\Vert^2=S\Vert\delta x_0\Vert^2`$，所以 $`L_y=(w_y/S)\,L_\epsilon`$。
 
@@ -588,11 +681,16 @@ J(\theta)=\int\rho\,\lambda\,\frac{w_y}{S}\,L_\epsilon\,du=\int w_\epsilon(\ell)
 
 $`w_\epsilon(\ell)`$ 称为**有效权重**：每单位 $`\log S`$ 上乘在 ε 误差上的权重。右边四个因子各对应一个旋钮：$`\rho`$ 是时间步采样，$`\lambda`$ 是显式权重，$`1/\lvert\dot\ell\rvert`$ 是日程，$`w_y/S`$ 是回归目标。**四个旋钮只通过它们的乘积影响训练目标。** 两份配方的 $`w_\epsilon(\ell)`$ 相同（且覆盖相同的 $`\ell`$ 范围），它们在期望意义下优化的就是同一个函数。其中 $`\rho/\lvert\dot\ell\rvert`$ 恰好是训练时 $`\ell`$ 的采样密度，所以“日程”与“时间步采样”在训练中是同一个旋钮。
 
+**直觉：** $`w_\epsilon(\ell)`$ 就是开头考试比喻里的分值。一道题的总分 = 考到它的频率（$`\rho/\lvert\dot\ell\rvert`$）× 每次的分值（$`\lambda`$）× 单位换算（$`w_y/S`$）。
+
 用 ε 误差作基准单位的原因来自 [06 章](06-sde-probability-flow.md) §8.2：连续时间 ELBO 的扩散损失是 $`\tfrac12\int\mathbb E\Vert\delta x_0\Vert^2\,dS`$，代入 $`dS=S\,d\ell`$ 与 $`S\Vert\delta x_0\Vert^2=\Vert\delta\epsilon\Vert^2`$ 得 $`\tfrac12\int L_\epsilon\,d\ell`$，即 $`w_\epsilon(\ell)`$ 是常数 $`\tfrac12`$。于是 $`w_\epsilon`$ 的形状直接显示一份配方相对最大似然训练在哪些噪声水平加了权、哪些减了权。换成 $`x_0`$ 误差作单位只需再乘 $`S=e^{\ell}`$。
 
 ### 7.3 例：几份常见配方
 
-**ε 预测 + cosine 日程 + 均匀 $`u`$（IDDPM）。** $`\alpha_u=\cos(\pi u/2),\ \sigma_u=\sin(\pi u/2)`$，$`\ell=2\log(\alpha/\sigma)=-2\log\tan(\pi u/2)`$。求导，用 $`\tfrac{d}{d\theta}\log\tan\theta=\tfrac{1}{\sin\theta\cos\theta}`$ 和 $`\sin\theta\cos\theta=\tfrac12\sin2\theta`$：$`\dot\ell=-2\cdot\tfrac{\pi}{2}\cdot\tfrac{1}{\sin(\pi u/2)\cos(\pi u/2)}=-\tfrac{2\pi}{\sin\pi u}`$。再把 $`\sin\pi u`$ 用 $`\ell`$ 表示：$`\tan(\pi u/2)=e^{-\ell/2}`$，由 $`\sin2\theta=2\tan\theta/(1+\tan^2\theta)`$ 得 $`\sin\pi u=2e^{-\ell/2}/(1+e^{-\ell})=2/(e^{\ell/2}+e^{-\ell/2})=\mathop{\mathrm{sech}}\nolimits(\ell/2)`$。$`\rho=\lambda=1`$，$`w_y/S=1`$：
+**ε 预测 + cosine 日程 + 均匀 $`u`$（IDDPM）。** 三个因子是 1：$`\rho=\lambda=1`$，$`w_y/S=1`$，只剩日程因子 $`1/\lvert\dot\ell\rvert`$。记 $`\varphi=\pi u/2`$，$`\alpha_u=\cos\varphi,\ \sigma_u=\sin\varphi`$，$`\ell=-2\log\tan\varphi`$。
+
+1. 求导。$`\tfrac{d}{d\varphi}\log\tan\varphi=\tfrac{1}{\sin\varphi\cos\varphi}=\tfrac{2}{\sin2\varphi}`$，再乘 $`d\varphi/du=\pi/2`$，得 $`\dot\ell=-2\cdot\tfrac{2}{\sin2\varphi}\cdot\tfrac{\pi}{2}=-\tfrac{2\pi}{\sin2\varphi}`$。
+2. 把 $`\sin2\varphi`$ 用 $`\ell`$ 表示。$`\tan\varphi=e^{-\ell/2}`$，由 $`\sin2\varphi=2\tan\varphi/(1+\tan^2\varphi)`$ 得 $`\sin2\varphi=2e^{-\ell/2}/(1+e^{-\ell})=2/(e^{\ell/2}+e^{-\ell/2})`$。这个函数叫双曲正割，记作 $`\mathop{\mathrm{sech}}\nolimits(\ell/2)`$。
 
 ```math
 w_\epsilon(\ell)=\frac{1}{\lvert\dot\ell\rvert}=\frac{1}{2\pi}\mathop{\mathrm{sech}}\nolimits\frac{\ell}{2}.
@@ -614,7 +712,7 @@ w_\epsilon(\ell)=\frac{e^{-\ell/2}}{2}.
 
 **与 $`v`$ 预测加 cosine 日程只差一个常数。** 路径一条是圆弧、一条是直线，目标一个叫 $`v`$、一个叫速度，训练目标却相同。Kingma & Gao（2023）的 Table 1 把这两份配方列在同一个权重 $`e^{-\ell/2}`$ 下。比较“rectified flow 与扩散”时，先对齐 $`w_\epsilon`$，剩下的差别才属于路径和参数化。
 
-**FM 速度 + 线性路径 + logit-normal 采样（SD3，2024）。** SD3 不均匀抽时间，而是让 $`u`$ 服从 logit-normal 分布：先抽 $`g\sim\mathcal N(m,s^2)`$，再取 $`u=1/(1+e^{-g})`$，即 $`\log\tfrac{u}{1-u}=g`$。它在 $`u\in(0,1)`$ 上的密度由变量替换 $`\rho(u)=\mathcal N(g;m,s^2)\,\lvert dg/du\rvert`$ 得到，其中 $`dg/du=\tfrac1u+\tfrac{1}{1-u}=\tfrac{1}{u(1-u)}`$：
+**FM 速度 + 线性路径 + logit-normal 采样（SD3，2024）。** SD3 不均匀抽时间，而是让 $`u`$ 服从 logit-normal 分布：先抽 $`g\sim\mathcal N(m,s^2)`$（这里 $`m,s`$ 是分布的两个参数），再取 $`u=1/(1+e^{-g})`$，即 $`\log\tfrac{u}{1-u}=g`$。它在 $`u\in(0,1)`$ 上的密度由变量替换 $`\rho(u)=\mathcal N(g;m,s^2)\,\lvert dg/du\rvert`$ 得到，其中 $`dg/du=\tfrac1u+\tfrac{1}{1-u}=\tfrac{1}{u(1-u)}`$：
 
 ```math
 \pi_{\mathrm{ln}}(u;m,s)=\frac{1}{s\sqrt{2\pi}}\,\frac{1}{u(1-u)}\exp\!\Big(-\frac{(\log\frac{u}{1-u}-m)^2}{2s^2}\Big).
@@ -633,6 +731,17 @@ w_\epsilon(\ell)=\mathcal N\big(\ell;\,-2m,\,(2s)^2\big)\,\big(1+e^{-\ell/2}\big
 ```
 
 $`m`$ 平移钟形的中心（$`m>0`$ 偏向噪声端），$`s`$ 控制宽度。SD3 综合排名最好的设置是 $`m=0,s=1`$，即 $`\ell\sim\mathcal N(0,2^2)`$。与均匀采样相比，它把 $`e^{-\ell/2}`$ 的指数尾巴换成高斯尾巴，两端都被压低，训练集中在中等噪声水平（下图）。
+
+把线性路径的四个因子在几个时刻上乘出来（$`\lambda=1`$，$`1/\lvert\dot\ell\rvert=u(1-u)/2`$，$`w_y/S=1/(1-u)^2`$）：
+
+| $`u`$ | $`\ell`$ | $`1/\lvert\dot\ell\rvert`$ | $`w_y/S`$ | 均匀：$`w_\epsilon`$ | $`\pi_{\mathrm{ln}}(u;0,1)`$ | SD3：$`w_\epsilon`$ |
+| --- | --- | --- | --- | --- | --- | --- |
+| $`0.2`$ | $`2.77`$ | $`0.08`$ | $`1.5625`$ | $`0.125`$ | $`0.954`$ | $`0.119`$ |
+| $`0.5`$ | $`0`$ | $`0.125`$ | $`4`$ | $`0.5`$ | $`1.596`$ | $`0.798`$ |
+| $`0.8`$ | $`-2.77`$ | $`0.08`$ | $`25`$ | $`2`$ | $`0.954`$ | $`1.908`$ |
+| $`0.98`$ | $`-7.78`$ | $`0.0098`$ | $`2500`$ | $`24.5`$ | $`0.0105`$ | $`0.256`$ |
+
+均匀采样的一列就是 $`e^{-\ell/2}/2`$，越靠近纯噪声越大；SD3 的一列在 $`u=0.98`$ 处被采样密度压了下去。
 
 **EDM。** 噪声级按 $`\ln\bar\sigma\sim\mathcal N(P_{\mathrm{mean}},P_{\mathrm{std}}^2)`$ 采样，$`(P_{\mathrm{mean}},P_{\mathrm{std}})=(-1.2,1.2)`$。VE 下 $`\ell=-2\ln\bar\sigma`$，所以 $`\ell\sim\mathcal N(2.4,2.4^2)`$，与 SD3 是同一族采样分布。网络目标是 $`F^\star`$，乘在 $`F`$ 误差上的权重 $`\lambda c_{\mathrm{out}}^2`$ 为 1（§5.2）；由 §5.3，$`\Vert\delta F\Vert^2=(S+1/\sigma_{\mathrm{data}}^2)\Vert\delta x_0\Vert^2`$，除以 $`S`$ 得目标因子 $`1+e^{-\ell}/\sigma_{\mathrm{data}}^2`$：
 
@@ -658,7 +767,11 @@ w_\epsilon(\ell)=\mathcal N(\ell;\,2.4,\,2.4^2)\,\big(1+4e^{-\ell}\big)\qquad(\s
 | EDM | VE | $`F`$ | $`\ln\bar\sigma`$ 正态 | $`1/c_{\mathrm{out}}^2`$ | $`\mathcal N(\ell;2.4,2.4^2)(1+4e^{-\ell})`$ |
 | Min-SNR-$`\gamma`$ | VP，cosine | ε | 均匀 $`u`$ | $`\min(1,\gamma/S)`$ | $`\tfrac{1}{2\pi}\mathop{\mathrm{sech}}\nolimits(\ell/2)\min(1,\gamma e^{-\ell})`$ |
 
-图中的共同点：EDM 与 SD3 的曲线都是**钟形**，峰值在 $`\ell\approx-3.3`$ 的中等偏高噪声处，两端压低。两篇论文给的理由相同。EDM（§5 “Loss weighting and sampling”）观察到损失只在中间的噪声水平上有明显下降的余地：噪声很低时，残余噪声小到难以分辨，对结果也无关紧要；噪声很高时，最优输出趋于数据集均值，标签离它总是很远。SD3（§3.1）从速度目标出发得到同样的判断：两端的最优预测分别是数据均值和噪声均值，中间的时间步最难，应当多抽。P2 加权（2022）更早从感知角度把噪声水平分成粗结构、内容、清理三段，并压低清理段的权重。相对 ELBO 的常数权重，这些配方都压低了数据端，与“最大似然训练的样本质量不如加权训练”的经验一致。
+图中的共同点：EDM 与 SD3 的曲线都是**钟形**，峰值在 $`\ell\approx-3.3`$ 的中等偏高噪声处，两端压低。两者的采样中心分别是 $`\ell=2.4`$ 和 $`\ell=0`$，峰值更靠噪声端，是因为纵轴按 ε 误差计分：目标因子 $`w_y/S`$ 随噪声增大而升高，把峰推向左边。
+
+压低两端的理由，两篇论文的说法相同。EDM（§5 “Loss weighting and sampling”）观察到损失只在中间的噪声水平上有明显下降的余地：噪声很低时，残余噪声小到难以分辨，对结果也无关紧要；噪声很高时，最优输出趋于数据集均值，标签离它总是很远。SD3（§3.1）从速度目标出发得到同样的判断：两端的最优预测分别是数据均值和噪声均值，中间的时间步最难，应当多抽。
+
+P2 加权（2022）更早从感知角度把噪声水平分成粗结构、内容、清理三段，并压低清理段的权重。相对 ELBO 的常数权重，这些配方都压低了数据端，与“最大似然训练的样本质量不如加权训练”的经验一致。
 
 ### 7.4 代码：采样与加权定义同一个目标
 
@@ -688,7 +801,7 @@ print(f"mean {A.mean():.3f} vs {B.mean():.3f};  std {A.std():.2f} vs {B.std():.2
 ### 7.5 设计取舍
 
 - **$`\rho`$ 为零的地方无法用 $`\lambda`$ 补回来。** 等价只在两种配方覆盖同一段 $`\ell`$ 时成立。日程终点没到 $`S=0`$（§6）就是覆盖不足，任何权重都救不了。
-- **单调的权重仍是似然型目标。** Kingma & Gao（2023）的 Theorem 1：$`w_\epsilon(\ell)`$ 随 $`\ell`$ 增大而单调不增（等价地，随 $`u`$ 单调不减）时，加权损失等于一组 ELBO 的加权平均，其中每个 ELBO 属于被不同强度高斯噪声扰动过的数据，即带噪声数据增强的 ELBO。§7.3 的表里，常数、$`e^{-\ell/2}`$（$`v`$ 预测 + cosine、rectified flow）满足单调性；$`\mathop{\mathrm{sech}}\nolimits(\ell/2)`$、EDM、SD3、Min-SNR 的钟形不满足。原文 §5 把 EDM 的权重在峰值的噪声一侧补平成常数（“EDM-monotonic”），ImageNet 上的 FID 与原配方持平或略好。
+- **单调的权重仍是似然型目标。** Kingma & Gao（2023）的 Theorem 1：$`w_\epsilon(\ell)`$ 随 $`\ell`$ 增大而单调不增（等价地，随 $`u`$ 单调不减）时，加权损失等于一组 ELBO 的加权平均，其中每个 ELBO 属于被不同强度高斯噪声扰动过的数据，即带噪声数据增强的 ELBO。理由是：单调不增的曲线可以拆成许多“只保留 $`\ell\le\ell_0`$ 一段”的台阶之和，而截到 $`\ell_0`$ 的常数权重损失，正是把信噪比为 $`e^{\ell_0}`$ 的带噪样本当作数据时的 ELBO 扩散项。§7.3 的表里，常数、$`e^{-\ell/2}`$（$`v`$ 预测 + cosine、rectified flow）满足单调性；$`\mathop{\mathrm{sech}}\nolimits(\ell/2)`$、EDM、SD3、Min-SNR 的钟形不满足。原文 §5 把 EDM 的权重在峰值的噪声一侧补平成常数（“EDM-monotonic”），ImageNet 上的 FID 与原配方持平或略好。
 - **有效权重相同不等于训练结果相同。** $`w_\epsilon`$ 只确定期望目标。网络原始输出的尺度（§5）、梯度方差（§7.1）和采样时的误差放大（§4）仍由参数化与 $`\rho`$、$`\lambda`$ 的具体拆分决定。
 
 **推导起点：** $`J=\int\rho\lambda L_y\,du`$，代入 $`L_y=(w_y/S)L_\epsilon`$，换元 $`du=d\ell/\lvert\dot\ell\rvert`$。
@@ -827,15 +940,15 @@ $`\ell`$ 的采样密度是常数 $`1/20`$，目标因子 $`w_y/S=1+e^{-\ell}`$�
 
 </details>
 
-**练习 5（推导：EDM 的权重换算）。** EDM 的显式权重 $`\lambda(\sigma)=1/c_{\mathrm{out}}^2`$ 乘在 $`\Vert D_\theta-y\Vert^2`$ 上。把它写成乘在 ε 误差上的权重，并说明它在两端各像哪种参数化的无权重损失。
+**练习 5（推导：EDM 的权重换算）。** EDM 的显式权重 $`\lambda(\bar\sigma)=1/c_{\mathrm{out}}^2`$ 乘在 $`\Vert D_\theta-x_0\Vert^2`$ 上。把它写成乘在 ε 误差上的权重，并说明它在两端各像哪种参数化的无权重损失。
 
 <details><summary>答案</summary>
 
-VE 下 $`S=1/\sigma^2`$，$`\Vert\delta x_0\Vert^2=\sigma^2\Vert\delta\epsilon\Vert^2`$。
+VE 下 $`S=1/\bar\sigma^2`$，$`\Vert\delta x_0\Vert^2=\bar\sigma^2\Vert\delta\epsilon\Vert^2`$。
 
-所以权重为 $`\sigma^2/c_{\mathrm{out}}^2=(\sigma^2+\sigma_{\mathrm{data}}^2)/\sigma_{\mathrm{data}}^2=1+\sigma^2/\sigma_{\mathrm{data}}^2`$。
+所以权重为 $`\bar\sigma^2/c_{\mathrm{out}}^2=(\bar\sigma^2+\sigma_{\mathrm{data}}^2)/\sigma_{\mathrm{data}}^2=1+\bar\sigma^2/\sigma_{\mathrm{data}}^2`$。
 
-$`\sigma\ll\sigma_{\mathrm{data}}`$ 时趋于 1，像无权重 ε 损失；$`\sigma\gg\sigma_{\mathrm{data}}`$ 时趋于 $`\sigma^2/\sigma_{\mathrm{data}}^2`$，换回 $`x_0`$ 误差是常数 $`1/\sigma_{\mathrm{data}}^2`$，像无权重 $`x_0`$ 损失。与 $`v`$ 预测的 $`1+S`$ 是同一个结构。
+$`\bar\sigma\ll\sigma_{\mathrm{data}}`$ 时趋于 1，像无权重 ε 损失；$`\bar\sigma\gg\sigma_{\mathrm{data}}`$ 时趋于 $`\bar\sigma^2/\sigma_{\mathrm{data}}^2`$，换回 $`x_0`$ 误差是常数 $`1/\sigma_{\mathrm{data}}^2`$，像无权重 $`x_0`$ 损失。与 $`v`$ 预测的 $`1+S`$ 是同一个结构。
 
 </details>
 
@@ -843,11 +956,11 @@ $`\sigma\ll\sigma_{\mathrm{data}}`$ 时趋于 1，像无权重 ε 损失；$`\si
 
 <details><summary>答案</summary>
 
-由要求二，$`c_{\mathrm{out}}^2=(1-0)^2\sigma_{\mathrm{data}}^2+0=\sigma_{\mathrm{data}}^2`$，即 $`c_{\mathrm{out}}=\sigma_{\mathrm{data}}`$，$`F^\star=y/\sigma_{\mathrm{data}}`$。这就是标准化的 $`x_0`$ 预测。
+由要求二，$`c_{\mathrm{out}}^2=(1-0)^2\sigma_{\mathrm{data}}^2+0=\sigma_{\mathrm{data}}^2`$，即 $`c_{\mathrm{out}}=\sigma_{\mathrm{data}}`$，$`F^\star=x_0/\sigma_{\mathrm{data}}`$。这就是标准化的 $`x_0`$ 预测。
 
-原设计的 $`c_{\mathrm{out}}=\sigma\sigma_{\mathrm{data}}/\sqrt{\sigma^2+\sigma_{\mathrm{data}}^2}`$ 在低噪声端约为 $`\sigma`$，远小于 $`\sigma_{\mathrm{data}}`$。
+原设计的 $`c_{\mathrm{out}}=\bar\sigma\,\sigma_{\mathrm{data}}/\sqrt{\bar\sigma^2+\sigma_{\mathrm{data}}^2}`$ 在低噪声端约为 $`\bar\sigma`$，远小于 $`\sigma_{\mathrm{data}}`$。
 
-固定 $`c_{\mathrm{skip}}=0`$ 后，低噪声端网络误差进入去噪结果时的放大倍数从 $`\sigma`$ 变成 $`\sigma_{\mathrm{data}}`$，并且网络要自己学会“把输入抄到输出”这一恒等映射。
+固定 $`c_{\mathrm{skip}}=0`$ 后，低噪声端网络误差进入去噪结果时的放大倍数从 $`\bar\sigma`$ 变成 $`\sigma_{\mathrm{data}}`$，并且网络要自己学会“把输入抄到输出”这一恒等映射。
 
 </details>
 
@@ -861,7 +974,7 @@ $`\sigma\ll\sigma_{\mathrm{data}}`$ 时趋于 1，像无权重 ε 损失；$`\si
 | $`\alpha\hat x_0+\sigma\hat\epsilon=x_u`$，$`c_x\hat x_0+c_\epsilon\hat\epsilon=\hat y`$ | $`\hat x_0=(c_\epsilon\,x_u-\sigma\hat y)/\Delta`$，$`\Delta=\alpha c_\epsilon-\sigma c_x`$；五行换算表 |
 | 上式减去真值满足的同一关系 | $`\delta\epsilon=-(\alpha/\sigma)\delta x_0`$；$`w_y=\Delta^2/\sigma^2`$；权重 $`1,\ S,\ 1+S,\ (1+\sqrt S)^2`$ |
 | $`\alpha=\cos\varphi,\ \sigma=\sin\varphi`$ | $`(x_u,V_{\mathrm{VP}})`$ 是旋转；$`V_{\mathrm{VP}}=dx_u/d\varphi`$；换算系数 $`\le1`$；两端标签为 $`-x_0`$ 与 $`\epsilon`$ |
-| $`D_\theta=c_{\mathrm{skip}}x+c_{\mathrm{out}}F_\theta(c_{\mathrm{in}}x)`$ 代入 $`\Vert D_\theta-y\Vert^2`$ | 输入单位方差 → $`c_{\mathrm{in}}`$；目标单位方差 → $`c_{\mathrm{out}}(c_{\mathrm{skip}})`$；最小化 $`c_{\mathrm{out}}`$ → $`c_{\mathrm{skip}}`$；$`\lambda=1/c_{\mathrm{out}}^2`$ |
+| $`D_\theta=c_{\mathrm{skip}}x+c_{\mathrm{out}}F_\theta(c_{\mathrm{in}}x)`$ 代入 $`\Vert D_\theta-x_0\Vert^2`$ | 输入单位方差 → $`c_{\mathrm{in}}`$；目标单位方差 → $`c_{\mathrm{out}}(c_{\mathrm{skip}})`$；最小化 $`c_{\mathrm{out}}`$ → $`c_{\mathrm{skip}}`$；$`\lambda=1/c_{\mathrm{out}}^2`$ |
 | 对 $`x_T=\sqrt{\bar\alpha_T}\,x_0+\sqrt{1-\bar\alpha_T}\,\epsilon`$ 的 $`D`$ 维取平均 | 均值方向信噪比 $`S_TD\,\mathrm{Var}(\bar x_0)`$；SD 为 $`76.7\,\mathrm{Var}`$；修正：对 $`\sqrt{\bar\alpha_t}`$ 平移缩放到终点为零，加 $`v`$ 预测 |
 | $`J=\int\rho\lambda L_y\,du`$，$`L_y=(w_y/S)L_\epsilon`$，$`du=d\ell/\lvert\dot\ell\rvert`$ | $`w_\epsilon(\ell)=\rho\lambda w_y/(S\lvert\dot\ell\rvert)`$；$`v`$+cosine 与 FM+均匀同为 $`e^{-\ell/2}`$；logit-normal 即 $`\ell\sim\mathcal N(-2m,4s^2)`$ |
 

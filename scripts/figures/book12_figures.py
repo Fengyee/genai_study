@@ -14,9 +14,15 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 from matplotlib.patches import FancyBboxPatch
 
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS"]
+_NOTO = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+if _NOTO.exists():  # Linux; mathtext titles only look at the first matching family
+    font_manager.fontManager.addfont(str(_NOTO))
+    plt.rcParams["font.sans-serif"] = ["Noto Sans CJK JP"]
+plt.rcParams["font.family"] = ["sans-serif"]
 plt.rcParams["axes.unicode_minus"] = False
 plt.rcParams["mathtext.fontset"] = "cm"
 
@@ -125,23 +131,23 @@ def fig_time_embedding(path):
     emb = sinusoidal(t, 128)
     im = ax[0].imshow(emb[:, 64:].T, aspect="auto", cmap="RdBu_r", vmin=-1, vmax=1, origin="lower",
                       extent=(0, 1000, 0, 64))
-    ax[0].set(xlabel="time step $t$", ylabel="frequency index $i$", title=r"$\sin(\omega_i t)$：每一维一个频率")
+    ax[0].set(xlabel="time step $\\tau$", ylabel="frequency index $i$", title=r"$\sin(\omega_i\tau)$：每一维一个频率")
     fig.colorbar(im, ax=ax[0], shrink=0.85)
 
     delta = np.arange(-300, 301)
     for t0, col, lw in ((100, BLUE, 5), (500, ORANGE, 2.5), (900, "k", 1)):
         sim = (sinusoidal([t0], 128) * sinusoidal(t0 + delta, 128)).sum(-1) / 64
-        ax[1].plot(delta, sim, color=col, lw=lw, alpha=0.8, label=f"$t={t0}$")
-    ax[1].set(xlabel=r"$\Delta t=t'-t$", ylabel=r"$\gamma(t)\cdot\gamma(t')\,/\,(d_e/2)$",
+        ax[1].plot(delta, sim, color=col, lw=lw, alpha=0.8, label=f"$\\tau={t0}$")
+    ax[1].set(xlabel=r"$\Delta\tau=\tau'-\tau$", ylabel=r"$\psi(\tau)\cdot\psi(\tau')\,/\,(d_e/2)$",
               title="内积只依赖时间差：三条曲线重合")
     ax[1].legend(frameon=False)
 
     # what an MLP sees: raw scalar vs embedding distance for nearby t
     dt = np.logspace(0, 3, 60)
     dist_emb = np.linalg.norm(sinusoidal(dt, 128) - sinusoidal([0.0], 128), axis=-1) / np.sqrt(128)
-    ax[2].loglog(dt, dt / 1000, color=GRAY, lw=2, label="标量输入 $|\\Delta t|/1000$")
-    ax[2].loglog(dt, dist_emb, color=RED, lw=2, label=r"嵌入距离 $\Vert\gamma(t)-\gamma(t')\Vert/\sqrt{d_e}$")
-    ax[2].set(xlabel=r"$|\Delta t|$", title="相邻时间步在嵌入里被拉开")
+    ax[2].loglog(dt, dt / 1000, color=GRAY, lw=2, label="标量输入 $|\\Delta\\tau|/1000$")
+    ax[2].loglog(dt, dist_emb, color=RED, lw=2, label=r"嵌入距离 $\Vert\psi(\tau)-\psi(\tau')\Vert/\sqrt{d_e}$")
+    ax[2].set(xlabel=r"$|\Delta\tau|$", title="相邻时间步在嵌入里被拉开")
     ax[2].legend(frameon=False, loc="lower right")
     fig.savefig(path, dpi=DPI)
     plt.close(fig)

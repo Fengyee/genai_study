@@ -16,6 +16,16 @@
 
 每节末尾标出**推导起点**，章末的[回想骨架](#回想骨架)把它们汇总。
 
+## 先用大白话说一遍
+
+训练好的网络像一个只会指方向的向导：给它一张带噪图，它告诉你“这里面的噪声大概长这样”。从纯噪声走到图像，就是反复问路、反复挪步。每问一次都要跑一遍大网络，所以问题是：最少问几次？
+
+DDPM 问 1000 次，每次挪一小步，还要随机晃一下。本章换个看法：路本来就是一条确定的曲线，向导给的是脚下的切线方向。采样于是变成一个老问题——用几段折线逼近一条曲线。
+
+省段数有三个办法：换一张地图，让曲线尽量直；每一步多看一眼，把拐弯也算进去；直的地方迈大步，弯的地方迈小步。弯都集中在快走到图像的那一段。
+
+最后还有一个选择：路上要不要故意加点新噪声。加了能冲掉之前走偏的部分，代价是多走几步。
+
 ## 动机：同一个网络，1000 步还是 20 步
 
 DDPM 的祖先采样（05 章）要走完全部 $`T=1000`$ 步，每步调用一次网络。慢的原因在推导方式：反向过程是作为“每步只加一点噪声的马尔可夫链”的逆推出来的，高斯反向核只在步长很小时成立，所以步数被正向链的长度绑定。
@@ -51,13 +61,16 @@ x_u=\alpha_u\,x_0+\sigma_u\,\epsilon,\qquad \epsilon\sim\mathcal N(0,I).
 | $`x_\theta(x_u,u)=(x_u-\sigma_u\epsilon_\theta)/\alpha_u`$ | 数据预测，即对 $`\mathbb E[x_0\mid x_u]`$ 的估计（04 章 Tweedie 公式）；由 $`\epsilon_\theta`$ 换算而来，05、08 章把这个量写作 $`\hat x_0`$ |
 | $`\bar x=x_u/\alpha_u`$，$`\bar\sigma=\sigma_u/\alpha_u`$ | DDIM 坐标：把数据系数归一后的状态和噪声级，$`\bar x=x_0+\bar\sigma\epsilon`$；$`\bar\sigma=S^{-1/2}=e^{-\ell/2}`$，$`S`$ 与 $`\ell=\log S`$ 是 08 章的信噪比与对数信噪比 |
 | $`\tilde\sigma_t`$ | DDIM 一步中新注入噪声的标准差（原文记作 $`\sigma_t`$），由 $`\eta`$ 控制 |
+| $`h`$ | 一步的步长，量在哪个坐标上随小节而定：§4 是 $`\bar\sigma`$ 的变化量（采样时为负），§5 是 $`\lambda`$ 的增量（为正），§6 是 $`\bar\sigma`$ 变化量的绝对值 |
 | NFE | 网络调用次数；比较采样器的横轴 |
 
-$`(\bar\sigma,\bar x)`$ 坐标下，路径就是“数据加上标准差为 $`\bar\sigma`$ 的噪声”，这正是 EDM 论文采用的写法（它把 $`\bar\sigma`$ 直接记作 $`\sigma`$）。[理论衔接阅读卡](../readings/diffusion-flow-bridge.md)把同一个量记作 $`\rho`$；本章把 $`\rho`$ 留给 EDM 的网格指数（§6）。DPM-Solver 用的半对数信噪比 $`\lambda=\ell/2`$ 是本章的局部记号，在 §5 开头定义。
+**全章共用的一组手算数字。** 当前时刻 $`\alpha_u=0.6`$、$`\sigma_u=0.8`$（即 $`\bar\alpha_t=0.36`$），目标时刻 $`\alpha_s=0.8`$、$`\sigma_s=0.6`$（即 $`\bar\alpha_s=0.64`$）。状态 $`x_u=1`$，网络输出 $`\epsilon_\theta=0.5`$。于是数据预测 $`x_\theta=(1-0.8\times0.5)/0.6=1`$，DDIM 坐标 $`\bar x_u=1/0.6=1.667`$，噪声级从 $`\bar\sigma_u=0.8/0.6=1.333`$ 降到 $`\bar\sigma_s=0.6/0.8=0.75`$。后面每得到一个更新式，都用它算一遍。
+
+$`(\bar\sigma,\bar x)`$ 坐标下，路径就是“数据加上标准差为 $`\bar\sigma`$ 的噪声”，这正是 EDM 论文采用的写法（它把 $`\bar\sigma`$ 直接记作 $`\sigma`$）。[理论衔接阅读卡](../readings/diffusion-flow-bridge.md)把同一个量记作 $`\rho`$；本章把 $`\rho`$ 留给 EDM 的网格指数（§6）。半对数信噪比 $`\lambda=\ell/2`$ 是 §5 开头定义的局部记号。
 
 ### 1.2 oracle：高斯混合数据的精确噪声预测
 
-取一维数据为三成分高斯混合
+我们要一个“已知标准答案”的网络，这样采样器的误差才不会和网络误差混在一起。数据是高斯混合时，score 能直接写出来。取一维数据为三成分高斯混合
 
 ```math
 p_{\mathrm{data}}(x_0)=\sum_{k=1}^{3}w_k\,\mathcal N(x_0;\,\mu_k,\,c_k^2),\qquad
@@ -70,7 +83,7 @@ w=(0.40,\,0.35,\,0.25),\ \ \mu=(-0.6,\,0.2,\,0.7),\ \ c=(0.15,\,0.02,\,0.06).
 p_{\bar\sigma}(\bar x)=\sum_k w_k\,\mathcal N\big(\bar x;\,\mu_k,\;c_k^2+\bar\sigma^2\big).
 ```
 
-对它求 $`\log`$ 的导数。记 $`r_k(\bar x)`$ 为 $`\bar x`$ 属于第 $`k`$ 个成分的后验概率（responsibility），$`\nabla\log\sum_k f_k=\sum_k (f_k/\sum_j f_j)\,\nabla\log f_k`$，于是
+对它求 $`\log`$ 的导数。把第 $`k`$ 项记作 $`f_k`$，由链式法则 $`\nabla\log\sum_k f_k=\sum_k (f_k/\sum_j f_j)\,\nabla\log f_k`$。权重 $`r_k=f_k/\sum_jf_j`$ 是 $`\bar x`$ 属于第 $`k`$ 个成分的后验概率（responsibility），高斯的 $`\nabla\log f_k`$ 是 $`-(\bar x-\mu_k)/(c_k^2+\bar\sigma^2)`$，于是
 
 ```math
 \nabla_{\bar x}\log p_{\bar\sigma}(\bar x)=-\sum_k r_k(\bar x)\,\frac{\bar x-\mu_k}{c_k^2+\bar\sigma^2},
@@ -80,6 +93,8 @@ p_{\bar\sigma}(\bar x)=\sum_k w_k\,\mathcal N\big(\bar x;\,\mu_k,\;c_k^2+\bar\si
 ```
 
 $`\epsilon^*`$ 就是一个训练到完美的噪声预测网络会输出的值。
+
+**单个高斯的情形。** 数据为 $`\mathcal N(0,c^2)`$ 时只剩一项，$`\epsilon^*=\bar\sigma\bar x/(c^2+\bar\sigma^2)`$。噪声远大于数据（$`\bar\sigma\gg c`$）时它约为 $`\bar x/\bar\sigma`$，即“看到的全是噪声”；噪声远小于数据时它趋于 0。§4–§6 和 §8 的手算都用这个式子。
 
 ```python
 import numpy as np
@@ -94,7 +109,11 @@ def eps_star(xbar, sbar):                       # xbar: (n,), sbar: 标量 \bar\
     return sbar * (r * diff / var).sum(axis=1)  # \epsilon^* = -\bar\sigma * score
 ```
 
-全章实验的设定：噪声范围取 EDM 的默认值 $`\bar\sigma\in[0.002,\,80]`$；所有采样器从同一批初始噪声 $`\bar x=80\,z`$ 出发，积到 $`\bar\sigma=0.002`$；**误差**定义为终点与参考解之差的平均绝对值，参考解是在 $`\log\bar\sigma`$ 上等距走 2000 步的四阶 Runge–Kutta（步数加倍后变化 $`4\times10^{-12}`$）。需要 VP 路径的时间 $`u`$ 时，用连续线性日程 $`\log\alpha_u=-\tfrac14(\beta_1-\beta_0)u^2-\tfrac12\beta_0u`$、$`\sigma_u=\sqrt{1-\alpha_u^2}`$，$`\beta_0=0.1`$、$`\beta_1=20`$（DDPM 日程的连续版本，见 06 章 §3.1）。代码在 `scripts/figures/book09_oracle.py`，正文所有数字由它和 `scripts/figures/book09_figures.py` 算出。
+**全章实验的设定。**
+
+- **噪声范围**取 EDM 的默认值 $`\bar\sigma\in[0.002,\,80]`$。所有采样器从同一批初始噪声 $`\bar x=80\,z`$（$`z\sim\mathcal N(0,1)`$）出发，积到 $`\bar\sigma=0.002`$。
+- **误差**是终点与参考解之差的平均绝对值。参考解是在 $`\log\bar\sigma`$ 上等距走 2000 步的四阶 Runge–Kutta（步数加倍后变化 $`4\times10^{-12}`$）。
+- **VP 路径的时间 $`u`$** 用连续线性日程 $`\log\alpha_u=-\tfrac14(\beta_1-\beta_0)u^2-\tfrac12\beta_0u`$、$`\sigma_u=\sqrt{1-\alpha_u^2}`$，$`\beta_0=0.1`$、$`\beta_1=20`$（DDPM 日程的连续版本，见 06 章 §3.1）。
 
 ## 2. DDIM：换一个正向过程，网络不用重训
 
@@ -108,15 +127,19 @@ def eps_star(xbar, sbar):                       # xbar: (n,), sbar: 标量 \bar\
 L_{\mathrm{simple}}=\mathbb E_{t,x_0,\epsilon}\,\big\Vert\epsilon-\epsilon_\theta\big(\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\ t\big)\big\Vert^2
 ```
 
-对每个 $`t`$ 只用到了**边缘** $`q(x_t\mid x_0)=\mathcal N(\sqrt{\bar\alpha_t}x_0,(1-\bar\alpha_t)I)`$，从没用到不同时刻之间的联合分布 $`q(x_{1:T}\mid x_0)`$。所以任何一个联合分布，只要每个时刻的边缘和 DDPM 相同，都对应同一个训练好的 $`\epsilon_\theta`$。DDIM 的做法是：保留边缘，重新设计联合分布，让反向过程有更多自由度。
+对每个 $`t`$ 只用到了**边缘** $`q(x_t\mid x_0)=\mathcal N(\sqrt{\bar\alpha_t}x_0,(1-\bar\alpha_t)I)`$，从没用到不同时刻之间的联合分布 $`q(x_{1:T}\mid x_0)`$。所以任何一个联合分布，只要每个时刻的边缘和 DDPM 相同，都对应同一个训练好的 $`\epsilon_\theta`$。打个比方：训练只检查每个时刻的“快照”对不对，不检查相邻快照怎么连成一段影片。DDIM 的做法是：快照（边缘）不动，重新设计连接方式（联合分布）。
 
 ### 2.2 推导：保持边缘的反向条件分布
+
+我们要找出所有“从 $`x_t`$ 走到 $`x_{t-1}`$、并且不破坏快照”的走法。
 
 直接指定反向条件 $`q_{\tilde\sigma}(x_{t-1}\mid x_t,x_0)`$，要求它是 $`x_t`$ 和 $`x_0`$ 的线性高斯：
 
 ```math
 x_{t-1}=c_0\,x_0+c_t\,x_t+\tilde\sigma_t\,z,\qquad z\sim\mathcal N(0,I)\ \text{与}\ x_t\ \text{独立}.
 ```
+
+$`c_0,c_t,\tilde\sigma_t`$ 是三个待定系数（与 §1.2 的成分宽度 $`c_k`$ 无关）。
 
 目标：**若** $`x_t\mid x_0\sim\mathcal N(\sqrt{\bar\alpha_t}x_0,(1-\bar\alpha_t)I)`$，**则** $`x_{t-1}\mid x_0\sim\mathcal N(\sqrt{\bar\alpha_{t-1}}x_0,(1-\bar\alpha_{t-1})I)`$。$`x_{t-1}`$ 是高斯变量的线性组合，仍是高斯，只需匹配均值和方差。
 
@@ -154,7 +177,7 @@ x_{t-1}=\underbrace{\sqrt{\bar\alpha_{t-1}}\,x_0}_{\text{数据部分}}+\underbr
 
 ### 2.3 生成过程，以及为什么不用重训
 
-生成时没有 $`x_0`$，用网络的数据预测代替：
+生成时没有 $`x_0`$。把 $`x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\,\epsilon`$ 里的 $`\epsilon`$ 换成网络输出，解出数据预测来代替它：
 
 ```math
 x_\theta(x_t,t)=\frac{x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta(x_t,t)}{\sqrt{\bar\alpha_t}},
@@ -166,9 +189,15 @@ x_\theta(x_t,t)=\frac{x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta(x_t,t)}{\sqrt{\
 x_{t-1}=\sqrt{\bar\alpha_{t-1}}\;x_\theta(x_t,t)+\sqrt{1-\bar\alpha_{t-1}-\tilde\sigma_t^2}\;\epsilon_\theta(x_t,t)+\tilde\sigma_t\,z.
 ```
 
-这是 DDIM 的采样公式（原文式 (12)）。
+这是 DDIM 的采样公式（原文式 (12)）。$`x_\theta`$ 是所有可能 $`x_0`$ 的平均，不是真正的那个 $`x_0`$，所以有限步数下边缘会有偏差。固定 $`\eta`$（§2.4）时，这个偏差随步长变小而消失；§3 说明 $`\eta=0`$ 时它就是解 ODE 的离散误差。
 
-**训练目标。** 对这族过程写变分下界，$`t\gt 1`$ 的每一项是 $`D_{\mathrm{KL}}\big(q_{\tilde\sigma}(x_{t-1}\mid x_t,x_0)\,\Vert\,q_{\tilde\sigma}(x_{t-1}\mid x_t,x_\theta)\big)`$。取 $`\tilde\sigma_t\gt0`$，两个高斯协方差同为 $`\tilde\sigma_t^2I`$，KL 等于均值差的平方除以 $`2\tilde\sigma_t^2`$。均值对 $`x_0`$ 的依赖是线性的，系数为 $`c_0=\sqrt{\bar\alpha_{t-1}}-c_t\sqrt{\bar\alpha_t}`$，所以均值差是 $`c_0\,(x_0-x_\theta)`$；再用 $`x_0-x_\theta=\tfrac{\sqrt{1-\bar\alpha_t}}{\sqrt{\bar\alpha_t}}(\epsilon_\theta-\epsilon)`$（两者都由同一个 $`x_t`$ 换算而来），得到
+**训练目标。** 还要确认：换了过程，原来的网络仍然是最优的。对这族过程写变分下界（05 章的 ELBO），$`t\gt 1`$ 的每一项比较“知道真 $`x_0`$ 的一步”和“用 $`x_\theta`$ 代替的一步”：$`D_{\mathrm{KL}}\big(q_{\tilde\sigma}(x_{t-1}\mid x_t,x_0)\,\Vert\,q_{\tilde\sigma}(x_{t-1}\mid x_t,x_\theta)\big)`$。取 $`\tilde\sigma_t\gt0`$，分三步算：
+
+1. 两个高斯协方差同为 $`\tilde\sigma_t^2I`$，KL 等于均值差的平方除以 $`2\tilde\sigma_t^2`$。
+2. 均值是 $`c_0x_0+c_tx_t`$，两边 $`x_t`$ 相同，所以均值差是 $`c_0\,(x_0-x_\theta)`$。
+3. $`x_0`$ 与 $`x_\theta`$ 由同一个 $`x_t`$ 换算而来，相减得 $`x_0-x_\theta=\tfrac{\sqrt{1-\bar\alpha_t}}{\sqrt{\bar\alpha_t}}(\epsilon_\theta-\epsilon)`$。
+
+合起来：
 
 ```math
 D_{\mathrm{KL}}=\underbrace{\frac{c_0^2\,(1-\bar\alpha_t)}{2\,\tilde\sigma_t^2\,\bar\alpha_t}}_{\gamma_t}\ \big\Vert\epsilon-\epsilon_\theta(x_t,t)\big\Vert^2 .
@@ -180,13 +209,13 @@ D_{\mathrm{KL}}=\underbrace{\frac{c_0^2\,(1-\bar\alpha_t)}{2\,\tilde\sigma_t^2\,
 
 ### 2.4 参数 $`\eta`$：从 DDPM 到确定性采样
 
-DDIM 把 $`\tilde\sigma_t`$ 参数化为
+$`\tilde\sigma_t`$ 每步都能自由选，不方便调。DDIM 把它写成“DDPM 用的标准差”乘一个旋钮 $`\eta`$：
 
 ```math
 \tilde\sigma_t(\eta)=\eta\,\sqrt{\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}}\,\sqrt{1-\frac{\bar\alpha_t}{\bar\alpha_{t-1}}}.
 ```
 
-**$`\eta=1`$ 是 DDPM。** 此时 $`\tilde\sigma_t^2=\tfrac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t=\tilde\beta_t`$，正是 05 章的后验方差（这里 $`\beta_t=1-\bar\alpha_t/\bar\alpha_{t-1}`$）。再核对均值中 $`x_t`$ 的系数 $`c_t`$：
+**$`\eta=1`$ 是 DDPM。** 此时 $`\tilde\sigma_t^2=\tfrac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t=\tilde\beta_t`$，正是 05 章的后验方差（这里 $`\beta_t=1-\bar\alpha_t/\bar\alpha_{t-1}`$）。方差对上了，再核对均值中 $`x_t`$ 的系数 $`c_t`$。先算 $`c_t^2`$ 的分子：
 
 ```math
 1-\bar\alpha_{t-1}-\tilde\beta_t=(1-\bar\alpha_{t-1})\Big(1-\frac{\beta_t}{1-\bar\alpha_t}\Big)
@@ -194,7 +223,7 @@ DDIM 把 $`\tilde\sigma_t`$ 参数化为
 =\frac{(1-\bar\alpha_{t-1})^2\,(1-\beta_t)}{1-\bar\alpha_t},
 ```
 
-最后一步用了 $`(1-\beta_t)-\bar\alpha_t=(1-\beta_t)(1-\bar\alpha_{t-1})`$。开方再除以 $`\sqrt{1-\bar\alpha_t}`$ 得 $`c_t=\sqrt{1-\beta_t}\,(1-\bar\alpha_{t-1})/(1-\bar\alpha_t)`$，与 DDPM 后验均值里 $`x_t`$ 的系数一致。均值和方差都相同，$`\eta=1`$ 的 DDIM 就是祖先采样。
+最后一步用了 $`\bar\alpha_t=(1-\beta_t)\bar\alpha_{t-1}`$，所以 $`(1-\beta_t)-\bar\alpha_t=(1-\beta_t)(1-\bar\alpha_{t-1})`$。除以 $`1-\bar\alpha_t`$ 再开方，得 $`c_t=\sqrt{1-\beta_t}\,(1-\bar\alpha_{t-1})/(1-\bar\alpha_t)`$，与 05 章 DDPM 后验均值里 $`x_t`$ 的系数一致。$`x_0`$ 的系数由边缘约束唯一确定，自然也一致。均值和方差都相同，$`\eta=1`$ 的 DDIM 就是祖先采样。
 
 **$`\eta=0`$ 是确定性采样。** $`\tilde\sigma_t=0`$，不再注入新噪声：
 
@@ -214,7 +243,14 @@ x_s=\sqrt{\bar\alpha_s}\;x_\theta(x_t,t)+\sqrt{1-\bar\alpha_s-\tilde\sigma^2}\;\
 \tilde\sigma(\eta)=\eta\,\sqrt{\frac{1-\bar\alpha_s}{1-\bar\alpha_t}}\,\sqrt{1-\frac{\bar\alpha_t}{\bar\alpha_s}}.
 ```
 
-于是可以只在一个子序列 $`T=\tau_S\gt\tau_{S-1}\gt\cdots\gt\tau_1`$ 上采样，$`S`$ 可以远小于 $`T`$。训练不变，因为这些时刻的边缘本来就在训练分布里。
+于是可以只在 $`N`$ 个选定的时刻上采样，$`N`$ 可以远小于 $`T`$（原文把步数记作 $`S`$）。训练不变，因为这些时刻的边缘本来就在训练分布里。
+
+**手算一步。** 用 §1.1 的数字，$`x_\theta=1`$：
+
+- $`\eta=0`$：$`x_s=0.8\times1+0.6\times0.5=1.1`$。
+- $`\eta=1`$：$`\tilde\sigma^2=\tfrac{0.36}{0.64}\big(1-\tfrac{0.36}{0.64}\big)=0.246`$，旧噪声的系数是 $`\sqrt{0.36-0.246}=0.337`$，所以 $`x_s=0.8+0.337\times0.5+0.496\,z=0.969+0.496\,z`$。
+
+噪声总方差都是 $`0.36`$。$`\eta=1`$ 时其中约三分之二是新抽的。
 
 ```python
 def ddim_step(x, ab_t, ab_s, eps, eta=0.0, z=0.0):          # 从 t 到 s，ab 即 \bar\alpha
@@ -223,17 +259,19 @@ def ddim_step(x, ab_t, ab_s, eps, eta=0.0, z=0.0):          # 从 t 到 s，ab �
     return np.sqrt(ab_s) * x0 + np.sqrt(1 - ab_s - std**2) * eps + std * z
 ```
 
-下图用 oracle 在 200 步上运行 $`\eta=0`$ 与 $`\eta=1`$：轨迹的样子完全不同，终点分布相同。
+下图用 oracle 在 200 步上运行 $`\eta=0`$ 与 $`\eta=1`$：轨迹的样子完全不同，终点分布几乎相同。
 
-![左：eta=0 的 14 条轨迹光滑且互不交叉，由起点决定。中：eta=1 的轨迹每步抖动、相互交叉。右：两者各 2 万个终点的直方图都与三峰数据密度重合，中间窄峰高度超出纵轴范围](../assets/book09-ddim-eta.png)
+![左：eta=0 的 14 条轨迹光滑且互不交叉，由起点决定。中：eta=1 的轨迹每步抖动、相互交叉。右：两者各 2 万个终点的直方图都贴近三峰数据密度，中间窄峰高度超出纵轴范围](../assets/book09-ddim-eta.png)
 
-**设计取舍。** 步数很少时 $`\eta=0`$ 明显更好：每步注入的新噪声要靠后续步骤去掉，步数不够就留在样本里。DDIM 原文表 1 在 CIFAR-10 和 CelebA 上对 $`S\in\{10,20,50,100\}`$ 都观察到 $`\eta=0`$ 的 FID 最好，$`S=1000`$ 时 DDPM 的大方差变体才领先。随机性在什么时候有益，§8 用 oracle 定量回答。
+**设计取舍。** 步数很少时 $`\eta=0`$ 明显更好：每步注入的新噪声要靠后续步骤去掉，步数不够就留在样本里。DDIM 原文表 1 在 CIFAR-10 和 CelebA 上对 10、20、50、100 步都观察到 $`\eta=0`$ 的 FID 最好，1000 步时 DDPM 的大方差变体才领先。随机性在什么时候有益，§8 用 oracle 定量回答。
 
 **推导起点：** 设 $`x_{t-1}=c_0\,x_0+c_t\,x_t+\tilde\sigma_t z`$，要求 $`x_{t-1}\mid x_0`$ 的均值为 $`\sqrt{\bar\alpha_{t-1}}x_0`$、方差为 $`1-\bar\alpha_{t-1}`$。
 
 ## 3. $`\eta=0`$ 的 DDIM 是概率流 ODE 的 Euler 步
 
 ### 3.1 推导：换坐标
+
+$`\eta=0`$ 的更新是从概率论推出来的，06 章的概率流 ODE 是从 SDE 推出来的。这里证明两者是同一件事，之后就能搬用全部 ODE 数值方法。
 
 从这里起换到扩散时间 $`u`$（§1.1）：把 §2.5 跳步公式里的 $`\sqrt{\bar\alpha_t},\sqrt{1-\bar\alpha_t}`$ 写成 $`\alpha_u,\sigma_u`$，目标时刻的系数写成 $`\alpha_s,\sigma_s`$，$`s\lt u`$。$`\eta=0`$ 的 DDIM 一步是
 
@@ -257,19 +295,26 @@ x_s=\alpha_s\,x_\theta+\sigma_s\,\epsilon_\theta,\qquad x_\theta=\frac{x_u-\sigm
 
 以 $`\bar\sigma`$ 为自变量的一步显式 Euler：新状态 = 旧状态 + 步长 × 起点处的导数。
 
-**这个 ODE 就是概率流 ODE。** 06 章给出，对 $`dx=f(u)x\,du+g(u)\,dw`$，与之边缘相同的概率流 ODE 是 $`\tfrac{dx}{du}=f(u)\,x-\tfrac12g^2(u)\,\nabla\log p_u(x)`$，其中对高斯路径有 $`f=\dot\alpha/\alpha`$、$`g^2=\tfrac{d\sigma^2}{du}-2f\sigma^2`$（点表示对 $`u`$ 求导；这两个式子是 06 章 §2.3 的 $`\alpha'=f\alpha`$ 与 $`(\sigma^2)'=2f\sigma^2+g^2`$）。代入 $`\nabla\log p_u=-\epsilon_\theta/\sigma`$：
+**手算核对。** 用 §1.1 的数字：$`\bar x_s=1.667+(0.75-1.333)\times0.5=1.375`$，乘回 $`\alpha_s=0.8`$ 得 $`x_s=1.1`$，与 §2.5 的 $`\eta=0`$ 结果相同。
+
+**这个 ODE 就是概率流 ODE。** 先复述 06 章的两个结果：
+
+- 加噪过程写成 $`dx=f(u)x\,du+g(u)\,dw`$（$`dw`$ 是无穷小的高斯噪声）：$`f`$ 控制信号怎么缩，$`g`$ 控制噪声加得多快。与它边缘相同的概率流 ODE 是 $`\tfrac{dx}{du}=f(u)\,x-\tfrac12g^2(u)\,\nabla\log p_u(x)`$。
+- $`f,g`$ 由 $`\alpha,\sigma`$ 决定：$`\dot\alpha=f\alpha`$，$`\tfrac{d\sigma^2}{du}=2f\sigma^2+g^2`$（06 章 §2.3）。解出 $`f=\dot\alpha/\alpha`$，$`g^2=2\sigma\dot\sigma-2f\sigma^2`$。
+
+代入 $`\nabla\log p_u=-\epsilon_\theta/\sigma`$：
 
 ```math
 \frac{dx}{du}=f\,x+\frac{g^2}{2\sigma}\,\epsilon_\theta .
 ```
 
-对 $`\bar x=x/\alpha`$ 求导，用商的求导法则和 $`\dot\alpha=f\alpha`$：
+接下来看 $`\bar x`$ 和 $`\bar\sigma`$ 各自随 $`u`$ 变多快，再相除把 $`u`$ 消掉。对 $`\bar x=x/\alpha`$ 求导，用商的求导法则和 $`\dot\alpha=f\alpha`$：
 
 ```math
 \frac{d\bar x}{du}=\frac{\dot x}{\alpha}-\frac{x\,\dot\alpha}{\alpha^2}=\frac{\dot x-f\,x}{\alpha}=\frac{g^2}{2\alpha\sigma}\,\epsilon_\theta .
 ```
 
-线性项 $`f\,x`$ 被坐标变换消掉了。对 $`\bar\sigma=\sigma/\alpha`$ 做同样的计算，并用 $`g^2=2\sigma\dot\sigma-2f\sigma^2`$：
+线性项 $`f\,x`$ 被坐标变换消掉了。对 $`\bar\sigma=\sigma/\alpha`$ 做同样的计算，再代入 $`g^2`$ 的表达式：
 
 ```math
 \frac{d\bar\sigma}{du}=\frac{\dot\sigma-f\,\sigma}{\alpha}=\frac{2\sigma\dot\sigma-2f\sigma^2}{2\alpha\sigma}=\frac{g^2}{2\alpha\sigma}.
@@ -277,7 +322,7 @@ x_s=\alpha_s\,x_\theta+\sigma_s\,\epsilon_\theta,\qquad x_\theta=\frac{x_u-\sigm
 
 两式相除，$`\tfrac{d\bar x}{d\bar\sigma}=\epsilon_\theta`$。所以 $`\eta=0`$ 的 DDIM 与概率流 ODE 是同一条轨迹的离散与连续版本；DDIM 的特别之处只在于它选了 $`(\bar\sigma,\bar x)`$ 这组坐标来做 Euler。
 
-**直觉：** $`\bar x=x_0+\bar\sigma\epsilon`$，噪声水平每降低 $`d\bar\sigma`$，就从状态里减去 $`d\bar\sigma`$ 份噪声方向。再往前看一步：把 Euler 步一直走到 $`\bar\sigma=0`$ 得到 $`\bar x-\bar\sigma\epsilon_\theta=x_\theta`$，所以**轨迹的切线永远指向当前的数据预测**。
+**直觉：** $`\bar x=x_0+\bar\sigma\epsilon`$，噪声水平每降低一点，就从状态里减去同样份数的噪声方向。把 Euler 步一直走到 $`\bar\sigma=0`$，得到 $`\bar x-\bar\sigma\epsilon_\theta=x_\theta`$，所以**轨迹的切线永远指向当前的数据预测**。手算例子里就是 $`1.667-1.333\times0.5=1=x_\theta`$。预测不变，轨迹就是直线；预测一变，轨迹就转弯。
 
 ```python
 sbar = lambda ab: np.sqrt((1 - ab) / ab)                    # \bar\sigma = sigma / alpha
@@ -310,17 +355,23 @@ x_s=\alpha_s\,x_\theta+\sigma_s\,\epsilon_\theta ,
 x_u+(u-s)\,v_\theta=(1-u)\,x_\theta+u\,\epsilon_\theta+(u-s)(x_\theta-\epsilon_\theta)=(1-s)\,x_\theta+s\,\epsilon_\theta=\alpha_s\,x_\theta+\sigma_s\,\epsilon_\theta .
 ```
 
-右端正是线性路径上的 DDIM 更新。所以 rectified flow 模型“在时间上做 Euler”与“做 DDIM”是一回事；[二维 flow 实验](../chapters/03-flow-matching.md)和[图像 flow 实验](../chapters/07-image-flow-lab.md)里的 Euler 采样器就是这个更新，那里的步数对比实验可以直接用本章的误差阶来解读。不同模型族的差别在路径（$`\alpha,\sigma`$ 怎么随时间变）和网格（时间节点放在哪），更新式本身相同。
+右端正是线性路径上的 DDIM 更新。
+
+**手算核对。** 取 $`u=0.8\to s=0.4`$，$`x_\theta=1`$、$`\epsilon_\theta=0.5`$。当前状态 $`0.2\times1+0.8\times0.5=0.6`$，速度 $`v_\theta=0.5`$。Euler 得 $`0.6+0.4\times0.5=0.8`$；重新合成得 $`0.6\times1+0.4\times0.5=0.8`$。纯噪声起点 $`u=1`$ 处 $`\alpha=0`$，除以 $`\alpha`$ 的 $`(\bar\sigma,\bar x)`$ 写法失效，速度写法照常可用。
+
+所以 rectified flow 模型“在时间上做 Euler”与“做 DDIM”是一回事；[二维 flow 实验](../chapters/03-flow-matching.md)和[图像 flow 实验](../chapters/07-image-flow-lab.md)里的 Euler 采样器就是这个更新，那里的步数对比实验可以直接用本章的误差阶来解读。不同模型族的差别在路径（$`\alpha,\sigma`$ 怎么随时间变）和网格（时间节点放在哪），更新式本身相同。
 
 **推导起点：** $`x_s=\alpha_sx_\theta+\sigma_s\epsilon_\theta`$，两边除以 $`\alpha_s`$；以及 $`\tfrac{dx}{du}=fx+\tfrac{g^2}{2\sigma}\epsilon_\theta`$，对 $`x/\alpha`$ 和 $`\sigma/\alpha`$ 求导；线性路径上把 $`x_u=(1-u)x_\theta+u\epsilon_\theta`$ 代入 $`x_u+(u-s)v_\theta`$。
 
 ## 4. Euler 与 Heun：局部误差的阶
 
-既然采样是解 ODE，就可以问：换更好的数值方法，同样的 NFE 能准多少。这一节用一般记号 $`\tfrac{dy}{ds}=F(y,s)`$，步长 $`h`$（可正可负）；对采样而言 $`y=\bar x`$、$`s=\bar\sigma`$、$`F=\epsilon_\theta`$。推导按标量写，向量情形把 $`F_y`$ 换成 Jacobian。
+既然采样是解 ODE，就可以问：换更好的数值方法，同样的 NFE 能准多少。这一节用一般记号 $`\tfrac{dy}{ds}=F(y,s)`$：$`y`$ 是状态，$`s`$ 是自变量，$`F`$ 是斜率，$`h`$ 是步长（可正可负）。对采样而言 $`y=\bar x`$、$`s=\bar\sigma`$、$`F=\epsilon_\theta`$；本节的 $`s`$ 只是自变量的名字，不是 §1.1 的目标时刻。下标表示偏导，如 $`F_s=\partial F/\partial s`$。推导按标量写，向量情形把 $`F_y`$ 换成 Jacobian。
 
 ### 4.1 精确解的 Taylor 展开
 
-沿精确解，$`y'=F`$。对 $`s`$ 再求导，链式法则给出
+要衡量一步走得多准，先写出精确解走一步是什么样，再逐项比较。
+
+沿精确解，$`y'=F(y(s),s)`$。$`s`$ 变化时，$`F`$ 的两个自变量都在变，所以任何函数 $`G(y(s),s)`$ 对 $`s`$ 的导数是 $`G_s+G_yF`$。对 $`F`$ 用一次得 $`y''`$；再对 $`F_s`$ 和 $`F_yF`$ 各用一次，相加得 $`y'''`$：
 
 ```math
 y''=F_s+F_y\,y'=F_s+F_yF,\qquad
@@ -343,7 +394,7 @@ y(s+h)-y_{\mathrm E}=\frac{h^2}{2}\,y''+O(h^3).
 
 这是**局部截断误差**：从精确的点出发走一步产生的误差。它正比于 $`h^2`$ 和轨迹的二阶导数（曲率）；轨迹是直线时 Euler 没有误差。
 
-**从局部到全局。** 把区间走完需要 $`N\propto1/h`$ 步，每步新增 $`O(h^2)`$ 的误差。旧误差在后续步骤中会被放大或缩小，但放大倍数有界：若 $`F`$ 对 $`y`$ 的 Lipschitz 常数为 $`L`$，一步之内两条相邻轨迹的距离至多放大 $`(1+\lvert h\rvert L)`$ 倍，走完全程至多放大 $`(1+\lvert h\rvert L)^N\le e^{L\cdot\text{区间长度}}`$ 倍，与 $`h`$ 无关。于是全局误差是 $`N\cdot O(h^2)=O(h)`$：**局部 $`p+1`$ 阶，全局 $`p`$ 阶**。Euler 是一阶方法，步数翻倍误差减半。
+**从局部到全局。** 把区间走完需要 $`N\propto1/\lvert h\rvert`$ 步，每步新增 $`O(h^2)`$ 的误差。旧误差在后续步骤中会被放大或缩小，但放大倍数有界：若 $`F`$ 对 $`y`$ 的 Lipschitz 常数为 $`L`$，一步之内两条相邻轨迹的距离至多放大 $`(1+\lvert h\rvert L)`$ 倍，走完全程至多放大 $`(1+\lvert h\rvert L)^N\le e^{L\cdot\text{区间长度}}`$ 倍，与 $`h`$ 无关。于是全局误差是 $`N\cdot O(h^2)=O(h)`$：**局部 $`p+1`$ 阶，全局 $`p`$ 阶**。Euler 是一阶方法，步数翻倍误差减半。
 
 ### 4.3 Heun：局部 $`O(h^3)`$，全局二阶
 
@@ -354,7 +405,7 @@ Heun 方法先用 Euler 预测终点，再用起点和预测终点两处斜率�
 y_{\mathrm H}=y+\frac h2\Big[F(y,s)+F(\tilde y,\,s+h)\Big].
 ```
 
-每步两次函数求值。把第二个斜率在 $`(y,s)`$ 处做二元 Taylor 展开，位移是 $`(\tilde y-y,\ h)=(hF,\ h)`$：
+每步两次函数求值。我们要证明这个平均恰好补上了 Euler 漏掉的 $`\tfrac{h^2}{2}y''`$。把第二个斜率在 $`(y,s)`$ 处做二元 Taylor 展开，位移是 $`(\tilde y-y,\ h)=(hF,\ h)`$：
 
 ```math
 \begin{aligned}
@@ -362,7 +413,7 @@ F(\tilde y,s+h)&=F+h\,(F_s+F_yF)+\frac{h^2}{2}\,(F_{ss}+2F_{sy}F+F_{yy}F^2)+O(h^
 \end{aligned}
 ```
 
-第二行用了 §4.1 的两个恒等式。代回 Heun 的更新：
+第二行用了 §4.1 的两个恒等式：$`F_s+F_yF=y''`$，以及 $`y'''`$ 的前三项等于 $`y'''-F_yy''`$。代回 Heun 的更新：
 
 ```math
 y_{\mathrm H}=y+h\,y'+\frac{h^2}{2}\,y''+\frac{h^3}{4}\,\big(y'''-F_y\,y''\big)+O(h^4).
@@ -378,6 +429,14 @@ y_{\mathrm H}-y(s+h)=h^3\Big(\frac{y'''}{12}-\frac{F_y\,y''}{4}\Big)+O(h^4).
 
 **直觉：** Euler 假设斜率在一步之内不变；Heun 用两端斜率的平均（梯形公式），相当于让斜率在一步内线性变化，于是把曲率造成的 $`h^2`$ 误差抵消掉。
 
+**手算一步。** 数据取 $`\mathcal N(0,1)`$，斜率是 $`F=\bar\sigma\bar x/(1+\bar\sigma^2)`$（§1.2），精确解是 $`\bar x=\sqrt{1+\bar\sigma^2}`$（§6.2 推导，代入即可验证）。从 $`\bar\sigma=1`$、$`\bar x=1.414`$ 走到 $`\bar\sigma=0.5`$，$`h=-0.5`$，正确答案是 $`\sqrt{1.25}=1.118`$。
+
+- Euler：起点斜率 $`1.414/2=0.707`$，得 $`1.414-0.5\times0.707=1.061`$，误差 $`0.057`$。
+- Heun：预测终点 $`1.061`$ 处的斜率是 $`0.5\times1.061/1.25=0.424`$，平均斜率 $`0.566`$，得 $`1.414-0.283=1.131`$，误差 $`0.013`$。
+- Euler 走两个半步（与 Heun 同为两次调用）：得 $`1.089`$，误差 $`0.029`$，正好约为一步 Euler 的一半。
+
+把单步步长减半（走到 $`0.75`$），Euler 的单步误差从 $`0.057`$ 降到 $`0.0126`$，Heun 从 $`0.0133`$ 降到 $`0.0016`$，接近理论的 $`1/4`$ 和 $`1/8`$。
+
 ```python
 def euler_step(xbar, s, s_next, eps):
     return xbar + (s_next - s) * eps(xbar, s)
@@ -390,9 +449,9 @@ def heun_step(xbar, s, s_next, eps):
 
 ![左：从噪声水平 0.6 一步走到 0.1，精确轨迹先降后升；Euler 沿起点斜率直线走到 0.45，偏离终点约 0.17；Heun 用两端斜率平均落在 0.60，偏离约 0.02。右：对数坐标下单步误差随步长变化，Euler 的点贴着斜率 2 的参考线，Heun 贴着斜率 3 的参考线](../assets/book09-local-error.png)
 
-右图是在 oracle 上从 $`\bar\sigma=0.6`$ 出发走一步的实测：步长从 $`0.05`$ 减半到 $`0.025`$，Euler 的误差从 $`7.2\times10^{-4}`$ 降到 $`1.75\times10^{-4}`$（约 $`1/4`$），Heun 从 $`3.8\times10^{-5}`$ 降到 $`4.6\times10^{-6}`$（约 $`1/8`$），与 $`h^2`$、$`h^3`$ 一致。最右端步长 $`0.4`$ 时两者误差相近：阶数描述的是 $`h\to0`$ 的行为，步长大到跨过轨迹的一整个弯时，高阶方法没有优势。
+左图是一条轨迹；右图是 oracle 上 2000 个起点的平均，都从 $`\bar\sigma=0.6`$ 出发走一步：步长从 $`0.05`$ 减半到 $`0.025`$，Euler 的误差从 $`7.2\times10^{-4}`$ 降到 $`1.75\times10^{-4}`$（约 $`1/4`$），Heun 从 $`3.8\times10^{-5}`$ 降到 $`4.6\times10^{-6}`$（约 $`1/8`$），与 $`h^2`$、$`h^3`$ 一致。最右端步长 $`0.4`$ 时两者误差相近：阶数描述的是 $`h\to0`$ 的行为，步长大到跨过轨迹的一整个弯时，高阶方法没有优势。
 
-**设计取舍。** 高阶方法每步要多次调用网络，比较必须在相同 NFE 下进行：Heun 走 $`N`$ 步的成本等于 Euler 走 $`2N`$ 步。当 NFE 很小（每步很大）时，一阶方法可能反而更准，§7 的图里可以直接看到这个交叉。EDM 的确定性采样器（原文 Algorithm 1）就是 $`(\bar\sigma,\bar x)`$ 坐标下的 Heun；它让最后一步走到 $`\bar\sigma=0`$ 并在这一步退回 Euler，因为 $`\bar\sigma=0`$ 处 $`\epsilon=(\bar x-x_\theta)/\bar\sigma`$ 没有定义，总 NFE 为 $`2N-1`$。
+**设计取舍。** 高阶方法每步要多次调用网络，比较必须在相同 NFE 下进行：Heun 走 $`N`$ 步的成本等于 Euler 走 $`2N`$ 步。当 NFE 很小（每步很大）时，一阶方法可能反而更准，§7 的图里可以直接看到这个交叉。EDM 的确定性采样器（原文 Algorithm 1）就是 $`(\bar\sigma,\bar x)`$ 坐标下的 Heun；它让最后一步走到 $`\bar\sigma=0`$ 并在这一步退回 Euler，因为 $`\bar\sigma=0`$ 处斜率 $`(\bar x-x_\theta)/\bar\sigma`$ 是 $`0/0`$。总 NFE 为 $`2N-1`$。
 
 **推导起点：** $`y'=F(y,s)`$ 对 $`s`$ 求导两次；把 $`F(y+hF,\,s+h)`$ 在 $`(y,s)`$ 处展开。
 
@@ -404,7 +463,7 @@ def heun_step(xbar, s, s_next, eps):
 \lambda_u=\log\frac{\alpha_u}{\sigma_u}=\frac{\ell_u}{2},\qquad \bar\sigma_u=e^{-\lambda_u},
 ```
 
-$`\ell_u=\log(\alpha_u^2/\sigma_u^2)`$ 是全书的对数信噪比。$`\lambda`$ 随 $`u`$ 单调递减，采样时增大；一步 $`u\to s`$ 的步长记作 $`h=\lambda_s-\lambda_u\gt0`$。全书其余地方 $`\lambda`$ 表示损失权重，本章 §5–§7 的 $`\lambda`$ 都指这里的半对数信噪比，“$`\lambda`$ 均匀网格”就是 $`\log\bar\sigma`$ 上等距的网格。
+$`\ell_u=\log(\alpha_u^2/\sigma_u^2)`$ 是全书的对数信噪比。$`\lambda`$ 是“信号比噪声强多少”的对数刻度，采样时增大；一步 $`u\to s`$ 的步长记作 $`h=\lambda_s-\lambda_u\gt0`$。全书其余地方 $`\lambda`$ 表示损失权重，只有本章 §5–§7 例外。“$`\lambda`$ 均匀网格”就是 $`\log\bar\sigma`$ 上等距的网格。
 
 ### 5.1 问题：方程里有一部分根本不需要近似
 
@@ -414,13 +473,15 @@ $`\ell_u=\log(\alpha_u^2/\sigma_u^2)`$ 是全书的对数信噪比。$`\lambda`$
 \frac{dx}{du}=\underbrace{f(u)\,x}_{\text{线性，系数已知}}+\underbrace{\frac{g^2(u)}{2\sigma_u}\,\epsilon_\theta(x,u)}_{\text{非线性，只能调用网络}} .
 ```
 
-这种“线性项 + 非线性项”的方程叫**半线性**（semi-linear）。通用求解器（对 $`u`$ 直接做 Euler 或 Runge–Kutta）把右端整体当黑箱，线性项和已知的系数 $`g^2/2\sigma`$ 也被离散近似了。线性部分可以解析求解；只有 $`\epsilon_\theta`$ 沿轨迹的变化是真正未知的。
+这种“线性项 + 非线性项”的方程叫**半线性**（semi-linear）。通用求解器（对 $`u`$ 直接做 Euler 或 Runge–Kutta）把右端整体当黑箱，线性项和已知的系数 $`g^2/2\sigma`$ 也被离散近似了，白白引入误差。线性部分可以解析求解；只有 $`\epsilon_\theta`$ 沿轨迹的变化是真正未知的。
 
 ### 5.2 推导：常数变易法
 
-**第一步，解线性部分。** 齐次方程 $`\dot x=f(u)x`$ 的解是 $`x_s=x_u\exp\!\big(\int_u^sf(\tau)\,d\tau\big)`$（$`\tau`$ 是积分哑变量）。由 $`f=\dot\alpha/\alpha=\tfrac{d}{du}\log\alpha`$，这个指数等于 $`\alpha_s/\alpha_u`$。
+目标是把 $`x_s`$ 写成“精确的线性部分 + 一个只含 $`\epsilon_\theta`$ 的积分”。
 
-**第二步，常数变易。** 设完整方程的解为 $`x(u)=\alpha(u)\,y(u)`$，即把齐次解的常数换成待定函数。代入方程：$`\dot\alpha y+\alpha\dot y=f\alpha y+\tfrac{g^2}{2\sigma}\epsilon_\theta`$，而 $`\dot\alpha=f\alpha`$，两边的线性项抵消，剩下
+**第一步，解线性部分。** 去掉 $`\epsilon_\theta`$ 项的方程 $`\dot x=f(u)x`$ 的解是 $`x_s=x_u\exp\!\big(\int_u^sf(\tau)\,d\tau\big)`$（$`\tau`$ 是积分哑变量）。由 $`f=\dot\alpha/\alpha=\tfrac{d}{du}\log\alpha`$，这个指数等于 $`\alpha_s/\alpha_u`$。
+
+**第二步，常数变易。** 设完整方程的解为 $`x(u)=\alpha(u)\,y(u)`$，即把第一步解里的常数换成待定函数。代入方程：$`\dot\alpha y+\alpha\dot y=f\alpha y+\tfrac{g^2}{2\sigma}\epsilon_\theta`$，而 $`\dot\alpha=f\alpha`$，两边的线性项抵消，剩下
 
 ```math
 \frac{dy}{du}=\frac{g^2(u)}{2\,\alpha_u\,\sigma_u}\,\epsilon_\theta .
@@ -432,7 +493,7 @@ $`y`$ 就是 §3 的 $`\bar x`$，这里从解方程的角度重新得到了它�
 x_s=\frac{\alpha_s}{\alpha_u}\,x_u+\alpha_s\int_u^s\frac{g^2(\tau)}{2\,\alpha_\tau\,\sigma_\tau}\,\epsilon_\theta(x_\tau,\tau)\,d\tau .
 ```
 
-**第三步，换元到 $`\lambda`$。** 把 $`g^2`$ 用 $`\lambda=\log\alpha-\log\sigma`$ 表示：
+**第三步，换元到 $`\lambda`$。** 积分里的 $`g,\alpha,\sigma`$ 都来自噪声日程，换个变量就能全部消掉。$`\lambda=\log\alpha-\log\sigma`$，所以 $`\tfrac{d\lambda}{du}=\tfrac{\dot\alpha}{\alpha}-\tfrac{\dot\sigma}{\sigma}`$。把它代入 §3.1 的 $`g^2`$：
 
 ```math
 g^2=2\sigma\dot\sigma-2\sigma^2\frac{\dot\alpha}{\alpha}=2\sigma^2\Big(\frac{\dot\sigma}{\sigma}-\frac{\dot\alpha}{\alpha}\Big)=-2\sigma^2\,\frac{d\lambda}{du}.
@@ -444,7 +505,9 @@ g^2=2\sigma\dot\sigma-2\sigma^2\frac{\dot\alpha}{\alpha}=2\sigma^2\Big(\frac{\do
 \boxed{\ x_s=\frac{\alpha_s}{\alpha_u}\,x_u-\alpha_s\int_{\lambda_u}^{\lambda_s}e^{-\lambda}\,\hat\epsilon_\theta(\lambda)\,d\lambda\ }
 ```
 
-这是**精确**的（DPM-Solver 命题 3.1）。噪声日程 $`f,g`$ 全部被吸收进了端点的 $`\alpha,\sigma,\lambda`$，积分里只剩一个已知的指数权重和网络输出。之后的所有近似都只针对 $`\hat\epsilon_\theta(\lambda)`$，这就是**指数积分器**（exponential integrator）的思路：对线性部分用精确的指数，对非线性部分做多项式近似，指数权重下的多项式积分有闭式。
+这是**精确**的（DPM-Solver 命题 3.1）。噪声日程只在端点的 $`\alpha,\sigma,\lambda`$ 里出现，积分里只剩已知的权重 $`e^{-\lambda}`$（就是 $`\bar\sigma`$）和网络输出。
+
+**直觉：** 网络输出可以看成 $`\lambda`$ 的一条慢变曲线。用常数、直线去近似这条曲线，乘上 $`e^{-\lambda}`$ 后的积分都有闭式。这就是**指数积分器**（exponential integrator）：线性部分精确积，只近似 $`\hat\epsilon_\theta(\lambda)`$。
 
 ### 5.3 一阶：就是 DDIM
 
@@ -460,11 +523,14 @@ g^2=2\sigma\dot\sigma-2\sigma^2\frac{\dot\alpha}{\alpha}=2\sigma^2\Big(\frac{\do
 x_s=\frac{\alpha_s}{\alpha_u}\,x_u-\sigma_s\,(e^{h}-1)\,\epsilon_\theta(x_u,u).
 ```
 
-这是 DPM-Solver-1。它与 DDIM 完全相同：$`\sigma_s(e^h-1)=\alpha_s(\bar\sigma_u-\bar\sigma_s)`$，两边除以 $`\alpha_s`$ 就回到 §3 的 $`\bar x_s=\bar x_u+(\bar\sigma_s-\bar\sigma_u)\epsilon_\theta`$。三个名字，一个更新式：
+这是 DPM-Solver-1。它与 DDIM 完全相同：$`\sigma_s(e^h-1)=\alpha_s(\bar\sigma_u-\bar\sigma_s)`$，两边除以 $`\alpha_s`$ 就回到 §3 的 $`\bar x_s=\bar x_u+(\bar\sigma_s-\bar\sigma_u)\epsilon_\theta`$。用 §1.1 的数字再算一次：$`e^h=\bar\sigma_u/\bar\sigma_s=1.778`$（$`h=0.575`$），$`x_s=\tfrac{0.8}{0.6}\times1-0.6\times0.778\times0.5=1.333-0.233=1.1`$，第三次得到同一个数。三个名字，一个更新式：
 
 > DDIM（$`\eta=0`$）＝ $`(\bar\sigma,\bar x)`$ 坐标下的 Euler ＝ 一阶指数积分器（DPM-Solver-1）。
 
-**它在什么数据上精确。** 误差只来自 $`\epsilon_\theta`$ 沿轨迹的变化。若数据是单点 $`x_0=\mu`$，轨迹是 $`x_u=\alpha_u\mu+\sigma_u\epsilon`$，$`\epsilon`$ 沿轨迹不变，DDIM 一步就精确。对比之下，对原方程在 $`u`$ 上直接做 Euler 还要近似 $`\alpha_u,\sigma_u`$ 这两条已知的曲线。反过来也有对直接 Euler 有利的数据：若数据是 $`\mathcal N(0,1)`$，VP 路径的边缘方差 $`\alpha_u^2+\sigma_u^2=1`$，在所有时刻都是 $`\mathcal N(0,1)`$，score 是 $`-x`$，所以 $`\epsilon^*=-\sigma_u\cdot(-x)=\sigma_ux`$。VP-SDE 的系数是 $`f=-\tfrac12\beta`$、$`g^2=\beta`$（06 章 §3.1），原方程右端为 $`fx+\tfrac{g^2}{2\sigma_u}\,\sigma_ux=(-\tfrac{\beta}{2}+\tfrac{\beta}{2})x=0`$：轨迹是常数，直接 Euler 精确。同一条轨迹在 DDIM 坐标下是 $`\bar x=x/\alpha_u\propto\sqrt{1+\bar\sigma^2}`$（用 $`1/\alpha_u^2=1+\bar\sigma^2`$），是弯的。
+**它在什么数据上精确。** 误差只来自 $`\epsilon_\theta`$ 沿轨迹的变化。拿它和“对原方程在 $`u`$ 上直接做 Euler”相比，两个极端各有胜负：
+
+- **数据是单点 $`x_0=\mu`$，DDIM 精确。** 轨迹是 $`x_u=\alpha_u\mu+\sigma_u\epsilon`$，$`\epsilon`$ 沿轨迹不变，一步就到。直接 Euler 还要近似 $`\alpha_u,\sigma_u`$ 这两条已知的曲线，有误差。
+- **数据是 $`\mathcal N(0,1)`$ 且走 VP 路径，直接 Euler 精确。** 边缘方差 $`\alpha_u^2+\sigma_u^2=1`$，所有时刻都是 $`\mathcal N(0,1)`$，score 是 $`-x`$，$`\epsilon^*=\sigma_ux`$。VP-SDE 有 $`f=-\tfrac12\beta`$、$`g^2=\beta`$（06 章 §3.1），原方程右端为 $`(-\tfrac{\beta}{2}+\tfrac{\beta}{2})x=0`$，轨迹是常数。同一条轨迹在 DDIM 坐标下是 $`\bar x=x/\alpha_u\propto\sqrt{1+\bar\sigma^2}`$（用 $`1/\alpha_u^2=1+\bar\sigma^2`$），是弯的。
 
 下图对数据 $`\mathcal N(0,c^2)`$ 扫描 $`c`$（16 步，$`\lambda`$ 均匀网格）：
 
@@ -484,9 +550,13 @@ x_s=\frac{\alpha_s}{\alpha_u}\,x_u-\sigma_s\,(e^{h}-1)\,\epsilon_\theta(x_u,u).
 | 在 $`u`$ 上直接 Euler | 0.131 | 0.074 | 0.055 | 0.043 | 0.037 | 0.053 |
 | DDIM | 0.107 | 0.101 | 0.101 | 0.101 | 0.101 | 0.101 |
 
-DDIM 的相对误差恒为 0.10（最小的 $`k`$ 处略高，因为数据尺度已接近终点噪声级 $`0.002`$）；直接 Euler 在标准差为 1 附近最小，标准差降到 0.03 时反而比 DDIM 差。本章原始的混合数据标准差 $`0.54`$，落在直接 Euler 有利的一侧，§7 的图里它比 DDIM 准约 2.4 倍。实际的像素或潜变量数据通常归一化到单位量级，所以这个现象在真实模型上也会出现；DDIM 的更新式不依赖日程、可以任意跳步，这是它被广泛采用的原因。指数积分器的价值不在一阶的常数，而在它把问题化成了“近似一个慢变函数 $`\hat\epsilon_\theta(\lambda)`$ 的积分”，高阶推广只需对这一个函数做多项式近似，并且与噪声日程无关。
+DDIM 的相对误差恒为 0.10（最小的 $`k`$ 处略高，因为数据尺度已接近终点噪声级 $`0.002`$）；直接 Euler 在标准差为 1 附近最小，标准差降到 0.03 时反而比 DDIM 差。本章原始的混合数据标准差是 $`0.54`$，落在直接 Euler 有利的一侧，§7 的图里它比 DDIM 准约 2.4 倍。实际的像素或潜变量通常归一化到单位量级，所以真实模型上也会出现这个现象。
+
+那为什么还要用指数积分器？它的价值不在一阶的常数，而在把问题化成了“近似一个慢变函数 $`\hat\epsilon_\theta(\lambda)`$ 的积分”。更新式与噪声日程无关、可以任意跳步，高阶推广也只需对这一个函数做多项式近似。
 
 ### 5.4 二阶：DPM-Solver-2
+
+一阶法把网络输出当常数，二阶法把它当直线。先算出“直线”应该贡献多少，再想办法用一次额外的网络调用得到斜率。
 
 **展开。** 把 $`\hat\epsilon_\theta`$ 在 $`\lambda_u`$ 处展开到一阶：
 
@@ -508,7 +578,7 @@ x_s=\frac{\alpha_s}{\alpha_u}\,x_u-\sigma_s\,(e^h-1)\,\hat\epsilon_\theta(\lambd
 
 余项是 $`O(h^3)`$：被略去的项至多是 $`\xi^2`$ 的常数倍，而 $`\int_0^h\xi^2e^{-\xi}d\xi\le\int_0^h\xi^2d\xi=h^3/3`$。
 
-**用一次额外的网络调用代替导数。** $`\hat\epsilon_\theta'`$ 是网络输出沿轨迹的全导数，不能直接算。DPM-Solver-2 取 $`\lambda`$ 的中点 $`\lambda_r=\lambda_u+h/2`$，先用一阶公式走半步，再用中点处的网络输出走整步：
+**用一次额外的网络调用代替导数。** $`\hat\epsilon_\theta'`$ 是网络输出沿轨迹的导数（状态和噪声水平同时在变），不能直接算。DPM-Solver-2 取 $`\lambda`$ 的中点 $`\lambda_r=\lambda_u+h/2`$，先用一阶公式走半步，再用中点处的网络输出走整步：
 
 ```math
 \begin{aligned}
@@ -524,7 +594,9 @@ x_r&=\frac{\alpha_r}{\alpha_u}\,x_u-\sigma_r\,(e^{h/2}-1)\,\epsilon_\theta(x_u,u
 
 $`h^2`$ 项相同，差别是 $`O(h^3)`$；(i) 中的 $`O(h^2)`$ 误差乘上系数 $`(e^h-1)=O(h)`$ 也是 $`O(h^3)`$。所以局部误差 $`O(h^3)`$，全局二阶（DPM-Solver 定理 3.2）。
 
-**直觉：** 这是数值分析里的中点法，只是“中点”取在 $`\lambda`$ 上，并且线性部分用精确系数。除以 $`\alpha`$ 换到 DDIM 坐标后，两行分别是 $`\bar x_r=\bar x_u+(\bar\sigma_r-\bar\sigma_u)\epsilon_\theta(x_u,u)`$ 和 $`\bar x_s=\bar x_u+(\bar\sigma_s-\bar\sigma_u)\epsilon_\theta(x_r,r)`$，其中 $`\bar\sigma_r=\sqrt{\bar\sigma_u\bar\sigma_s}`$ 是几何中点。它与 Heun 的关系：同一个 ODE、同一组坐标，Heun 用梯形公式，DPM-Solver-2 用中点公式，中点取几何平均。
+**直觉：** 这是数值分析里的中点法，只是“中点”取在 $`\lambda`$ 上，并且线性部分用精确系数。除以 $`\alpha`$ 换到 DDIM 坐标后，两行分别是 $`\bar x_r=\bar x_u+(\bar\sigma_r-\bar\sigma_u)\epsilon_\theta(x_u,u)`$ 和 $`\bar x_s=\bar x_u+(\bar\sigma_s-\bar\sigma_u)\epsilon_\theta(x_r,r)`$，其中 $`\bar\sigma_r=\sqrt{\bar\sigma_u\bar\sigma_s}`$ 是几何中点。与 Heun 相比：同一个 ODE、同一组坐标，Heun 平均两端斜率，DPM-Solver-2 只用中点斜率。
+
+**手算一步。** 仍用 §4.3 的 $`\mathcal N(0,1)`$ 数据，从 $`\bar\sigma=1`$、$`\bar x=1.414`$ 走到 $`\bar\sigma=0.25`$，正确答案 $`\sqrt{1.0625}=1.031`$。几何中点是 $`\sqrt{1\times0.25}=0.5`$，走半步到 $`1.061`$，那里的斜率是 $`0.424`$（两个数都在 §4.3 算过）。用它走整步：$`1.414-0.75\times0.424=1.096`$，误差 $`0.065`$。DDIM 一步得 $`1.414-0.75\times0.707=0.884`$，误差 $`0.147`$。
 
 ```python
 def dpm_solver_2(x, a_u, sig_u, a_s, sig_s, eps):     # 从 u 到 s；eps(x, alpha, sigma)
@@ -536,11 +608,9 @@ def dpm_solver_2(x, a_u, sig_u, a_s, sig_s, eps):     # 从 u 到 s；eps(x, alp
     return a_s / a_u * x - sig_s * (np.exp(h) - 1) * eps(x_r, a_r, sig_r)      # 用中点处的输出走整步
 ```
 
-把这段代码的输出除以 $`\alpha_s`$，与 DDIM 坐标下“几何中点的中点法”逐元素比较，差为 $`1.1\times10^{-16}`$。
-
 ### 5.5 数据预测形式与多步法：DPM-Solver++
 
-**换成数据预测。** 同一个精确解可以用 $`x_\theta`$ 来写。在 DDIM 坐标下 $`\tfrac{d\bar x}{d\bar\sigma}=\epsilon_\theta`$，而 $`\bar\sigma=e^{-\lambda}`$，所以 $`\tfrac{d\bar x}{d\lambda}=-e^{-\lambda}\epsilon_\theta`$。考虑另一个归一化 $`x/\sigma=\bar x\,e^{\lambda}`$，乘积求导：
+**换成数据预测。** 同一个精确解也可以用 $`x_\theta`$ 来写，被积分的就变成一个有界的量。在 DDIM 坐标下 $`\tfrac{d\bar x}{d\bar\sigma}=\epsilon_\theta`$，而 $`\bar\sigma=e^{-\lambda}`$，所以 $`\tfrac{d\bar x}{d\lambda}=-e^{-\lambda}\epsilon_\theta`$。考虑另一个归一化 $`x/\sigma=\bar x\,e^{\lambda}`$，乘积求导：
 
 ```math
 \frac{d}{d\lambda}\Big(\frac{x}{\sigma}\Big)=e^{\lambda}\bar x+e^{\lambda}\frac{d\bar x}{d\lambda}=e^{\lambda}\big(\bar x-e^{-\lambda}\epsilon_\theta\big)=e^{\lambda}\,x_\theta ,
@@ -558,19 +628,26 @@ x_s=\frac{\sigma_s}{\sigma_u}\,x_u+\sigma_s\int_{\lambda_u}^{\lambda_s}e^{\lambd
 x_s=\frac{\sigma_s}{\sigma_u}\,x_u+\alpha_s\,(1-e^{-h})\,x_\theta(x_u,u).
 ```
 
-把 $`x_\theta=(x_u-\sigma_u\epsilon_\theta)/\alpha_u`$ 代入可以核对它与 DDIM 逐项相同：一阶时两种形式没有区别。从二阶开始才不同，因为“$`\epsilon_\theta`$ 在一步内线性变化”和“$`x_\theta`$ 在一步内线性变化”是两个不同的近似。
+它仍是 DDIM：代入 $`x_\theta=(x_u-\sigma_u\epsilon_\theta)/\alpha_u`$ 和 $`\alpha_se^{-h}=\alpha_u\sigma_s/\sigma_u`$，$`x_u`$ 的系数合并为 $`\alpha_s/\alpha_u`$，$`\epsilon_\theta`$ 的系数是 $`-(\alpha_s\sigma_u/\alpha_u-\sigma_s)=-\sigma_s(e^h-1)`$，与 §5.3 相同。从二阶开始才不同，因为“$`\epsilon_\theta`$ 在一步内线性变化”和“$`x_\theta`$ 在一步内线性变化”是两个不同的近似。
 
 **为什么换。** 强引导（10 章）下网络输出被放大，$`\epsilon`$ 形式的高阶外推容易把样本推出数据范围；$`x_\theta`$ 本身就在数据空间，可以直接做阈值截断，高阶项外推的是一个有界量。动机与实验见 DPM-Solver++ §3–§4，引导本身留给 10 章。
 
-**多步法（2M）。** 单步二阶方法每步要两次网络调用。多步法改用**上一步已经算过的** $`x_\theta`$ 来估计导数，每步只需一次新调用。设上一步步长为 $`h_{\mathrm{prev}}`$，当前步长 $`h`$，$`r=h_{\mathrm{prev}}/h`$：
+**多步法（2M）。** 单步二阶方法每步要两次网络调用。多步法改用**上一步已经算过的** $`x_\theta`$ 来估计斜率，每步只需一次新调用。设上一步步长为 $`h_{\mathrm{prev}}`$，当前步长为 $`h`$。用过去两个点的差分估计 $`x_\theta`$ 对 $`\lambda`$ 的斜率，再线性外推半步，到达当前区间的中点：
 
 ```math
-D=\Big(1+\frac{1}{2r}\Big)\,x_\theta(x_u,u)-\frac{1}{2r}\,x_\theta(x_{u_{\mathrm{prev}}},u_{\mathrm{prev}}),
-\qquad
+D=x_\theta(u)+\frac h2\cdot\frac{x_\theta(u)-x_\theta(u_{\mathrm{prev}})}{h_{\mathrm{prev}}}
+=\Big(1+\frac{1}{2r}\Big)\,x_\theta(u)-\frac{1}{2r}\,x_\theta(u_{\mathrm{prev}}),\qquad r=\frac{h_{\mathrm{prev}}}{h}.
+```
+
+这里 $`x_\theta(u)`$ 是 $`x_\theta(x_u,u)`$ 的简写，$`r`$ 是步长比（不再是 §5.4 的中点时刻）。把 $`D`$ 放进一阶公式：
+
+```math
 x_s=\frac{\sigma_s}{\sigma_u}\,x_u+\alpha_s\,(1-e^{-h})\,D .
 ```
 
-读法：$`D=x_\theta(u)+\tfrac h2\cdot\tfrac{x_\theta(u)-x_\theta(u_{\mathrm{prev}})}{h_{\mathrm{prev}}}`$，即用过去两个点的差分估计 $`x_\theta`$ 对 $`\lambda`$ 的斜率，再线性外推到当前区间的中点。它和 §5.4 的中点法是同一个想法，区别是中点处的值靠外推而不是靠一次额外的网络调用。第一步没有历史，退回一阶。
+它和 §5.4 的中点法是同一个想法，只是中点处的值靠外推得到，不靠额外的网络调用。第一步没有历史，退回一阶。
+
+**手算一步。** 用 §1.1 的数字，$`1-e^{-h}=1-0.75/1.333=0.4375`$。不外推时 $`D=x_\theta=1`$，$`x_s=0.75\times1+0.8\times0.4375\times1=1.1`$，仍是 DDIM。若上一步的预测是 $`0.8`$ 且 $`r=1`$，预测正在上升，$`D=1.5\times1-0.5\times0.8=1.1`$，$`x_s=1.135`$。
 
 ```python
 def dpmpp_2m_step(x, x0_cur, x0_prev, a_s, sig_u, sig_s, h, h_prev):
@@ -591,7 +668,7 @@ def dpmpp_2m_step(x, x0_cur, x0_prev, a_s, sig_u, sig_s, h, h_prev):
 
 ### 6.2 推导：曲率在哪里
 
-§4.2 说 Euler 一步的误差是 $`\tfrac12h^2\lvert\bar x''\rvert`$，$`\bar x''=d^2\bar x/d\bar\sigma^2`$ 是轨迹在 DDIM 坐标下的曲率。用一个能算到底的例子看它的分布：数据为 $`\mathcal N(0,c^2)`$。边缘是 $`\mathcal N(0,c^2+\bar\sigma^2)`$，§1.2 的公式取单个成分给出 $`\epsilon^*=\bar\sigma\bar x/(c^2+\bar\sigma^2)`$，ODE 可以分离变量：
+§4.2 说 Euler 一步的误差约是 $`\tfrac12h^2\lvert\bar x''\rvert`$，$`\bar x''=d^2\bar x/d\bar\sigma^2`$ 是轨迹在 DDIM 坐标下的曲率。知道曲率在哪里大，就知道步子该在哪里小。用一个能算到底的例子：数据为 $`\mathcal N(0,c^2)`$，$`\epsilon^*=\bar\sigma\bar x/(c^2+\bar\sigma^2)`$（§1.2）。把 ODE 里的 $`\bar x`$ 和 $`\bar\sigma`$ 分到两边再积分：
 
 ```math
 \frac{d\bar x}{\bar x}=\frac{\bar\sigma\,d\bar\sigma}{c^2+\bar\sigma^2}
@@ -607,24 +684,28 @@ $`K`$ 由初值决定。求两次导：
 ```
 
 - $`\bar\sigma\gg c`$：曲率 $`\approx Kc^2/\bar\sigma^3`$，按三次方衰减，轨迹是直线 $`\bar x\approx K\bar\sigma`$；
-- $`\bar\sigma\lesssim c`$：曲率 $`\approx K/c`$，保持在最大值。
+- $`\bar\sigma\ll c`$：曲率 $`\approx K/c`$，保持在最大值。
 
-**曲率集中在 $`\bar\sigma`$ 不超过数据尺度 $`c`$ 的区域**，更高的噪声水平上轨迹几乎是直的。真实数据有多个尺度（整体布局、物体、纹理），对应的弯曲发生在多个噪声水平上，最细的尺度决定了曲率一直延伸到多低的 $`\bar\sigma`$。下图左是 oracle 上实测的曲率：在最窄成分的宽度 $`0.02`$ 以下保持平台，过了最宽成分的宽度后按 $`\bar\sigma^{-3}`$ 下降，从 $`\bar\sigma=0.01`$ 到 $`\bar\sigma=80`$ 相差七个数量级。
+取 $`c=K=1`$：$`\bar\sigma=0.1,\,1,\,10`$ 处的曲率是 $`0.99,\,0.35,\,0.001`$。**曲率集中在 $`\bar\sigma`$ 不超过数据尺度 $`c`$ 的区域**，更高的噪声水平上轨迹几乎是直的。
 
-**最优步长分布。** 用 $`n(\bar\sigma)`$ 表示单位 $`\bar\sigma`$ 上放多少个节点，步长 $`h=1/n`$，曲率记作 $`\kappa(\bar\sigma)`$。各步局部误差之和为
+噪声极低的一段曲率虽大，但总长只有 $`\bar\sigma`$ 那么短，也用不了几步。取步长正比于噪声级，$`h=a\bar\sigma`$，一步的误差是 $`\tfrac12a^2\bar\sigma^2\bar x''\propto\bar\sigma^2/(c^2+\bar\sigma^2)^{3/2}`$，两头都趋于 0，在 $`\bar\sigma=\sqrt2\,c`$ 处最大。所以最费步数的是噪声级与数据尺度相当的那一段。
+
+真实数据有多个尺度（整体布局、物体、纹理），弯曲发生在多个噪声水平上，最细的尺度决定了网格要密到多低的 $`\bar\sigma`$。下图左是 oracle 上实测的曲率：$`\bar\sigma`$ 低于最窄成分的宽度 $`0.02`$ 后逐渐进入平台，高过数据的整体尺度后按 $`\bar\sigma^{-3}`$ 下降，从 $`\bar\sigma=0.01`$ 到 $`\bar\sigma=80`$ 相差七个数量级。
+
+**最优步长分布。** 总步数固定为 $`N`$，怎么分配才能让各步误差之和最小？用 $`n(\bar\sigma)`$ 表示单位 $`\bar\sigma`$ 上放多少个节点，步长 $`h=1/n`$，曲率的绝对值记作 $`\kappa(\bar\sigma)`$。各步局部误差之和为
 
 ```math
 \sum_i\tfrac12h_i^2\kappa_i\ \approx\ \int\tfrac12\,h\,\kappa\,d\bar\sigma=\frac12\int\frac{\kappa(\bar\sigma)}{n(\bar\sigma)}\,d\bar\sigma,
 \qquad\text{约束}\ \int n(\bar\sigma)\,d\bar\sigma=N .
 ```
 
-（把求和写成积分用了“每个步长 $`h_i`$ 覆盖长度 $`h_i`$ 的区间”。）对 $`n`$ 逐点求极值，Lagrange 条件 $`-\kappa/(2n^2)+\mu=0`$ 给出
+（把求和写成积分用了“每个步长 $`h_i`$ 覆盖长度 $`h_i`$ 的区间”。）用 Lagrange 乘子 $`\nu`$ 处理约束，对每个 $`\bar\sigma`$ 处的 $`n`$ 求导并令其为零：$`-\kappa/(2n^2)+\nu=0`$，所以
 
 ```math
 n(\bar\sigma)\propto\sqrt{\kappa(\bar\sigma)},\qquad h(\bar\sigma)\propto\kappa(\bar\sigma)^{-1/2}.
 ```
 
-曲率大的地方步子小。对高斯尾部 $`\kappa\propto\bar\sigma^{-3}`$，最优步长 $`h\propto\bar\sigma^{3/2}`$：噪声越大步子越大，而且比正比于 $`\bar\sigma`$ 增长得还快。这个估计把各步误差直接相加，没有计入误差向终点传播时的放大或衰减，用来判断趋势足够。
+曲率大的地方步子小。上面 $`c=1`$ 的例子里，$`\bar\sigma=10`$ 处的步子应是 $`\bar\sigma=1`$ 处的 $`\sqrt{0.35/0.001}\approx19`$ 倍。对高噪声端 $`\kappa\propto\bar\sigma^{-3}`$，最优步长 $`h\propto\bar\sigma^{3/2}`$：噪声越大步子越大，而且比正比于 $`\bar\sigma`$ 增长得还快。这个估计没有计入误差向终点传播时的放大或衰减，用来判断趋势足够。
 
 ### 6.3 EDM 的 $`\rho`$ 网格
 
@@ -644,9 +725,11 @@ h(\bar\sigma)=\Big\lvert\frac{d\bar\sigma}{di}\Big\rvert\ \propto\ \bar\sigma^{\
 - $`\rho\to\infty`$：$`h\propto\bar\sigma`$，即 $`\log\bar\sigma=-\lambda`$ 上均匀，这是 DPM-Solver 在步数少时用的网格（原文 §3.3）；
 - $`\rho=7`$：EDM 的默认值，介于两者之间并接近后者。
 
-与 §6.2 对照：高噪声端的最优步长 $`\propto\bar\sigma^{3/2}`$，指数 $`1-1/\rho`$ 最多到 1，所以 $`\rho`$ 越大越接近最优，任何有限 $`\rho`$ 都在高噪声端放了偏多的节点；另一方面在曲率平台区（$`\bar\sigma`$ 小于最细的数据尺度）最优步长是常数，$`\lambda`$ 均匀网格在那里又分得过细。两头的得失相抵，$`\rho`$ 大到一定程度后误差不再下降。
+看 $`N=2`$ 时唯一的中间节点落在哪里就很清楚：$`\rho=1`$ 是 $`40`$，$`\rho=7`$ 是 $`\big(\tfrac{1.870+0.412}{2}\big)^7=2.5`$，$`\lambda`$ 均匀是 $`\sqrt{80\times0.002}=0.4`$。
 
-![左：对数坐标下轨迹曲率的均方根随噪声水平的变化，在 0.02 以下约为 30，随后下降，在 1 以上按负三次方下降到 1e-6。中：16 步时五种网格的节点位置，rho=1 的节点全部挤在 5 到 80 之间，rho=3、rho=7、lambda 均匀依次向低噪声端展开，VP 线性日程的 u 均匀网格节点集中在 0.2 到 80。右：同为 32 次网络调用时误差随 rho 的变化，DDIM 与 Heun 从 rho=1 到 rho=5 下降一个量级后持平，DPM-Solver++(2M) 持续下降](../assets/book09-grid.png)
+与 §6.2 对照：高噪声端的最优步长 $`\propto\bar\sigma^{3/2}`$，指数 $`1-1/\rho`$ 最多到 1，所以高噪声端希望 $`\rho`$ 大。低噪声端相反：曲率平台区（$`\bar\sigma`$ 小于最细的数据尺度）的最优步长是常数，$`\lambda`$ 均匀网格在那里分得过细。两头的得失相抵，$`\rho`$ 大到一定程度后误差不再下降。
+
+![左：对数坐标下轨迹曲率的均方根随噪声水平的变化，在 0.01 以下约为 30，随后下降，在 1 以上按负三次方下降到 1e-6。中：16 步时五种网格的节点位置，rho=1 的节点全部挤在 5 到 80 之间，rho=3、rho=7、lambda 均匀依次向低噪声端展开，VP 线性日程的 u 均匀网格节点集中在 0.2 到 80。右：同为 32 次网络调用时误差随 rho 的变化，DDIM 与 Heun 从 rho=1 到 rho=5 下降一到两个量级后持平，DPM-Solver++(2M) 从 rho=1.5 起持续下降](../assets/book09-grid.png)
 
 右图的实测（同为 32 NFE）：
 
@@ -656,7 +739,11 @@ h(\bar\sigma)=\Big\lvert\frac{d\bar\sigma}{di}\Big\rvert\ \propto\ \bar\sigma^{\
 | Heun，16 步 | 1.67 | 0.067 | 0.026 | 0.025 | 0.045 |
 | DPM-Solver++(2M)，32 步 | 0.18 | 0.043 | 0.0077 | 0.0041 | 0.14 |
 
-三点观察。第一，$`\rho=1`$ 比其余网格差一到两个数量级，这就是“低噪声端必须加密”。第二，对 DDIM 和 Heun，$`\rho\ge5`$ 之后差别很小，与上面的分析一致；VP 线性日程的 $`u`$ 均匀网格（DDIM 论文的默认做法）对一阶方法也够用：这个日程里 $`\log\bar\sigma`$ 在大 $`u`$ 处随 $`u`$ 近似二次增长，$`u`$ 上均匀的节点换到 $`\bar\sigma`$ 上本来就向低噪声端集中（中图最下一行），只是最后一步从 $`0.2`$ 直接跳到终点。第三，多步法对网格最敏感：它的外推假设相邻步长比接近 1，$`\lambda`$ 均匀网格正好满足（$`r=1`$），而 $`u`$ 均匀网格在 $`\lambda`$ 上的步长变化剧烈，误差大了三十多倍。
+三点观察：
+
+1. $`\rho=1`$ 对三种方法都最差，对 DDIM 和 Heun 差一到两个数量级。这就是“低噪声端必须加密”。
+2. 对 DDIM 和 Heun，$`\rho\ge5`$ 之后差别很小，与上面的分析一致。VP 线性日程的 $`u`$ 均匀网格（DDIM 论文的默认做法）对一阶方法也够用：$`u`$ 上均匀的节点换到 $`\bar\sigma`$ 上本来就向低噪声端集中（中图最下一行），只是最后一步从 $`0.2`$ 直接跳到终点。
+3. 多步法对网格最敏感。它的外推希望相邻步长比接近 1，$`\lambda`$ 均匀网格正好满足（$`r=1`$）；$`u`$ 均匀网格在 $`\lambda`$ 上的步长变化剧烈，误差大了三十多倍。
 
 **设计取舍。** EDM 报告 $`\rho=3`$ 使各步截断误差大致相等，但 $`\rho`$ 取 5 到 10 的图像质量明显更好，据此推断低噪声端的误差对感知质量影响更大（EDM §3）。这是在真实网络和 FID 上的经验结论；本章的 oracle 只度量轨迹误差，在这个度量下同样是大 $`\rho`$ 更好。分辨率升高时合适的噪声范围整体平移，网格也要跟着平移，见 [13 章](13-high-resolution-efficiency.md)。
 
@@ -692,10 +779,10 @@ $`\lambda`$ 均匀网格上的数字（左图）：
 **读图。**
 
 1. **阶数就是斜率。** NFE 从 32 到 256 增大 8 倍：DDIM 的误差降到 $`1/7.7`$，直接 Euler 降到 $`1/8.5`$，都是一阶；Heun 降到 $`1/86`$，DPM-Solver-2 降到 $`1/73`$，DPM-Solver++(2M) 降到 $`1/97`$，对应二阶的 $`8^2=64`$ 上下。§4 和 §5.4 的 Taylor 展开在这里得到验证。
-2. **少步时高阶方法没有优势。** 8 NFE 时 Heun 只有 4 步，每步在 $`\lambda`$ 上跨 2.6，误差 $`0.88`$ 比数据的标准差还大；同样的预算 DDIM 走 8 步，误差 $`0.11`$。Heun 与 DDIM 的交叉点在 32 NFE 附近。阶数是 $`h\to0`$ 的性质，步长大到跨过轨迹的弯时，高阶展开的前提不成立。
+2. **少步时高阶方法没有优势。** 8 NFE 时 Heun 只有 4 步，每步在 $`\lambda`$ 上跨 2.6，误差 $`0.88`$ 比数据的标准差还大；同样的预算 DDIM 走 8 步，误差 $`0.11`$。Heun 与 DDIM 的交叉点在 32 NFE 附近。原因同 §4.3：步长大到跨过轨迹的弯时，高阶展开的前提不成立。
 3. **多步法在全范围最省。** DPM-Solver++(2M) 每步一次调用却有二阶精度，16 NFE 时误差 $`0.015`$，比 DDIM 小 3.6 倍，比同为二阶的 DPM-Solver-2 小 3.4 倍；后者要到 32 NFE 才达到相近水平。这解释了它（以及同类的 UniPC）为什么成为实际系统的默认采样器。
-4. **同为一阶，坐标决定常数。** 直接 Euler 比 DDIM 准约 2.5 倍，原因在 §5.3：这份数据的整体方差接近 VP 的单位方差。两者斜率相同。
-5. **网格的影响不亚于方法。** 中、右两图：$`\rho=1`$ 的 DDIM 到 256 步误差仍有 $`0.12`$，不如 $`\lambda`$ 均匀网格的 8 步；DPM-Solver++(2M) 在 $`u`$ 均匀网格上 64 步的误差（$`0.031`$）比它在 $`\lambda`$ 均匀网格上 16 步的误差（$`0.015`$）还大。
+4. **同为一阶，坐标决定常数。** 直接 Euler 比 DDIM 准约 2.4 倍，原因在 §5.3：这份数据的整体方差接近 VP 的单位方差。两者斜率相同。
+5. **网格的影响不亚于方法。** 中、右两图：$`\rho=1`$ 的 DDIM 到 256 步误差仍有 $`0.12`$，比 $`\lambda`$ 均匀网格的 8 步还差；DPM-Solver++(2M) 在 $`u`$ 均匀网格上 64 步的误差（$`0.031`$）比它在 $`\lambda`$ 均匀网格上 16 步的误差（$`0.015`$）还大。
 
 **适用范围。** 这个实验度量的是纯离散误差：score 精确、一维、用轨迹误差而不是感知指标。真实模型还有网络误差，图像质量的评价（14 章）也不等于轨迹误差；一旦离散误差降到网络误差以下，再加步数就没有收益，这是实际系统里 20 到 50 步就饱和的原因。阶数、交叉点的存在、网格的重要性这三个结论不依赖这些简化；具体的交叉位置和常数依赖数据与模型。真实图像模型上的步数对比见[图像 flow 实验](../chapters/07-image-flow-lab.md)的 `image_solver_study`，那里没有解析真解，比较的是相邻步数方案之间的差。
 
@@ -707,7 +794,7 @@ $`\lambda`$ 均匀网格上的数字（左图）：
 
 ### 8.2 机制：Langevin 把样本拉回正确的边缘
 
-06 章的结论：反向 SDE 可以拆成“概率流 ODE + 一份 Langevin 动力学”。在固定的噪声水平 $`\bar\sigma`$ 上，Langevin 动力学 $`d\bar x=\nabla\log p_{\bar\sigma}(\bar x)\,d\tau+\sqrt{2}\,dw`$（$`\tau`$ 是 Langevin 自己的时间）以 $`p_{\bar\sigma}`$ 为不变分布（04 章）。两部分的分工：
+06 章的结论：反向 SDE 可以拆成“概率流 ODE + 一份 Langevin 动力学”。Langevin 动力学是在固定的噪声水平 $`\bar\sigma`$ 上，一边沿 score 往高密度处走，一边加噪：$`d\bar x=\nabla\log p_{\bar\sigma}(\bar x)\,d\tau+\sqrt{2}\,dw`$（$`\tau`$ 是它自己的时间）。$`p_{\bar\sigma}`$ 是它的不变分布：无论从哪里出发，走久了都会变成 $`p_{\bar\sigma}`$（04 章）。两部分的分工：
 
 - ODE 部分把 $`p_{\bar\sigma}`$ 运输到更低噪声水平的边缘。它是确定的映射，**输入分布有偏差，输出分布就带着这份偏差**。
 - Langevin 部分不改变噪声水平，但不管当前分布是什么，都把它往 $`p_{\bar\sigma}`$ 拉。之前步骤累积的误差（离散误差、更高噪声水平上的网络误差）在这里被部分抹掉。
@@ -723,7 +810,12 @@ EDM 的随机采样器（原文 Algorithm 2）把这个机制实现成每步两�
 
 **为什么加噪这一步是精确的。** 若 $`\bar x_i\sim p_{\bar\sigma_i}`$，即 $`\bar x_i=x_0+\bar\sigma_i\epsilon`$，再加上独立的 $`\mathcal N(0,(\hat\sigma^2-\bar\sigma_i^2)I)`$，两份独立高斯噪声的方差相加为 $`\hat\sigma^2`$，所以 $`\hat x\sim p_{\hat\sigma}`$。加噪不需要网络，也没有离散误差；它把样本沿正向过程往回推了一小段，后面的确定步再走回来。来回一趟合起来不改变目标边缘，却用新噪声替换掉了一部分旧噪声，这正是 Langevin 的效果。
 
-参数：$`\gamma=\min(S_{\mathrm{churn}}/N,\ \sqrt2-1)`$，只在 $`\bar\sigma_i\in[S_{\mathrm{tmin}},S_{\mathrm{tmax}}]`$ 内启用；上限 $`\sqrt2-1`$ 保证新加的噪声方差不超过已有的噪声方差。
+**手算：误差怎样被冲淡。** 数据为 $`\mathcal N(0,1)`$，在 $`\bar\sigma=1`$ 处正确的方差是 $`2`$。设前面走偏了，样本方差是 $`2.4`$，偏大 20%。
+
+- 只走 ODE：$`\bar x`$ 与 $`\sqrt{1+\bar\sigma^2}`$ 成比例缩放，样本方差和正确方差同比例变小，**20% 的偏差一直保留到终点**。
+- 先加方差为 $`1`$ 的噪声，到 $`\hat\sigma=\sqrt2`$：样本方差 $`3.4`$，正确值 $`3`$，偏差降到 13%。再用 ODE 走回 $`\bar\sigma=1`$，偏差仍是 13%。每来回一次，偏差乘 $`2/3`$。
+
+参数（$`S_{\mathrm{churn}}`$ 等是原文的参数名，与信噪比 $`S`$ 无关）：$`\gamma=\min(S_{\mathrm{churn}}/N,\ \sqrt2-1)`$，只在 $`\bar\sigma_i\in[S_{\mathrm{tmin}},S_{\mathrm{tmax}}]`$ 内启用；上限 $`\sqrt2-1`$ 保证新加的噪声方差不超过已有的噪声方差。
 
 ```python
 def churn_step(xbar, s, s_next, eps, gamma, rng):
@@ -752,7 +844,7 @@ def churn_step(xbar, s, s_next, eps, gamma, rng):
 | 256 | 0.067 | 0.0062 | 0.072 | 0.015 |
 
 - **score 精确时**，随机性只带来额外的离散误差：每一个 NFE 上随机版本都不如对应的确定版本，16 NFE 时差 1.5 到 2.3 倍。这对应 DDIM 原文表 1 中少步时 $`\eta=0`$ 最好的现象。
-- **score 有系统偏差时**（这里把 $`\epsilon^*`$ 整体乘以 1.05，模拟一个处处略微高估 score 的网络），确定性采样器的误差停在 $`0.07`$：步数再多也只是更精确地解一个错误的 ODE，偏差沿着五个数量级的噪声范围累积。随机采样器在 64 NFE 以上明显更低：256 NFE 时 churn 把误差降到确定性 Heun 的十分之一，$`\eta=1`$ 的 DDIM 降到 $`\eta=0`$ 的五分之一。原因是每个噪声水平上的 Langevin 把样本拉回该水平的（近似正确的）边缘，高噪声水平上累积的偏差不再传下去。它的平台 $`0.006`$ 来自 Langevin 自身用的也是偏差 5% 的 score。
+- **score 有系统偏差时**（这里把 $`\epsilon^*`$ 整体乘以 1.05，模拟一个处处略微高估 score 的网络），确定性采样器的误差停在 $`0.07`$：步数再多也只是更精确地解一个错误的 ODE。这个偏差能手算：高噪声处 $`\epsilon^*\approx\bar x/\bar\sigma`$，放大 5% 后方程是 $`d\bar x/\bar x=1.05\,d\bar\sigma/\bar\sigma`$，解为 $`\bar x\propto\bar\sigma^{1.05}`$；从 $`80`$ 走到 $`1`$，样本缩成正确值的约 $`80^{-0.05}=0.80`$ 倍，处处 5% 的小错累积成 20% 的偏差。（右图 Heun 在 32 次调用处先低后高，是离散误差与这份偏差部分抵消。）随机采样器在 64 NFE 以上明显更低：256 NFE 时 churn 把误差降到确定性 Heun 的十分之一，$`\eta=1`$ 的 DDIM 降到 $`\eta=0`$ 的五分之一。原因是每个噪声水平上的 Langevin 把样本拉回该水平的（近似正确的）边缘，高噪声水平上累积的偏差不再传下去。它的平台 $`0.006`$ 来自 Langevin 自身用的也是偏差 5% 的 score。
 - 16 NFE 时 churn 在两种情形下都最差：纠错需要足够多的步数才能兑现。
 
 **设计取舍。**
@@ -780,7 +872,7 @@ EDM §4 在真实网络上的结论与此一致：随机性纠正早先步骤的
 - **关键想法：** 训练目标只依赖边缘 $`q(x_t\mid x_0)`$；构造边缘相同的非马尔可夫正向过程族，同一个网络对应一族生成过程，其中确定的一支可以大幅跳步。
 - **关键公式：** 式 (7) 的 $`q_\sigma(x_{t-1}\mid x_t,x_0)`$；式 (12) 的采样更新；§5 式 (16) 的 $`\eta`$。
 - **留下的问题：** 确定性 DDIM 作为 ODE 求解器只有一阶；为什么选 $`x/\sqrt\alpha`$ 这组坐标没有解释。前者由 DPM-Solver、DEIS 接着解决，后者由 EDM 和 DPM-Solver 从不同角度回答。
-- **阅读顺序：** 先读 §3.1（式 (7)，对应本章 §2.2）和 §4.1（式 (12)，本章 §2.3）；接着 §4.2 跳步（本章 §2.5）与 §4.3（式 (13) 是 Euler 形式，式 (14) 是 ODE，本章 §3.1）；然后看 §5.1 的表 1（$`\eta\in\{0,0.2,0.5,1\}`$ 与 $`S\in\{10,20,50,100,1000\}`$ 的 FID）。§3.2 的定理 1 知道结论即可，证明在附录 B；附录 A 的离散情形可以跳过。
+- **阅读顺序：** 先读 §3.1（式 (7)，对应本章 §2.2）和 §4.1（式 (12)，本章 §2.3）；接着 §4.2 跳步（本章 §2.5）与 §4.3（式 (13) 是 Euler 形式，式 (14) 是 ODE，本章 §3.1）；然后看 §5.1 的表 1（$`\eta\in\{0,0.2,0.5,1\}`$ 与步数 $`S\in\{10,20,50,100,1000\}`$ 的 FID）。§3.2 的定理 1 知道结论即可，证明在附录 B；附录 A 的离散情形可以跳过。
 - **符号对照：** 原文的 $`\alpha_t`$ 是累积量，即本书的 $`\bar\alpha_t`$（原文附录 C.2 说明了与 DDPM 记号的对应）；原文的 $`\sigma_t`$ 是本章的 $`\tilde\sigma_t`$；式 (14) 中的 $`\sigma=\sqrt{1-\alpha}/\sqrt\alpha`$ 和 $`\bar x=x/\sqrt\alpha`$ 是本章的 $`\bar\sigma`$ 和 $`\bar x`$；式 (9) 的 $`f_\theta^{(t)}`$ 是本章的 $`x_\theta`$。
 
 **DPM-Solver** — Lu, Zhou, Bao, Chen, Li & Zhu, *DPM-Solver: A Fast ODE Solver for Diffusion Probabilistic Model Sampling in Around 10 Steps*, NeurIPS 2022，[arXiv:2206.00927](https://arxiv.org/abs/2206.00927)（2022 年 6 月）。
@@ -797,7 +889,7 @@ EDM §4 在真实网络上的结论与此一致：随机性纠正早先步骤的
 **EDM（采样部分）** — Karras, Aittala, Aila & Laine, *Elucidating the Design Space of Diffusion-Based Generative Models*, NeurIPS 2022，[arXiv:2206.00364](https://arxiv.org/abs/2206.00364)（2022 年 6 月）。
 
 - **问题：** 采样器、日程、网格、参数化的设计在各篇论文里纠缠在一起，无法单独评估。
-- **关键想法：** 把所有模型统一写成“数据加标准差为 $`\sigma`$ 的噪声”，即本章的 $`(\bar\sigma,\bar x)`$ 坐标；在这组坐标下轨迹切线指向去噪结果，曲率只出现在中间的噪声水平；采样用 Heun 加 $`\rho=7`$ 网格；随机采样写成“加噪 + 确定步”。
+- **关键想法：** 把所有模型统一写成“数据加标准差为 $`\sigma`$ 的噪声”，即本章的 $`(\bar\sigma,\bar x)`$ 坐标；在这组坐标下轨迹切线指向去噪结果，弯曲主要出现在中间的噪声水平（对应 §6.2 的 $`\bar\sigma\approx\sqrt2\,c`$）；采样用 Heun 加 $`\rho=7`$ 网格；随机采样写成“加噪 + 确定步”。
 - **关键内容：** §3 “Improvements to deterministic sampling”（离散化与高阶方法、网格公式、轨迹曲率三小段）与 Algorithm 1；§4 “Stochastic sampling” 与 Algorithm 2；表 1 汇总各家设计。
 - **留下的问题：** Heun 每步两次调用；随机采样的参数要按模型搜索。预条件化与训练部分（§5）属于 [08 章](08-parameterization-weighting.md)。
 - **符号对照：** 原文的 $`\sigma`$ 是本章的 $`\bar\sigma`$，原文取 $`\sigma(t)=t`$、$`s(t)=1`$，所以它的时间变量 $`t`$ 也等于 $`\bar\sigma`$（不是本章的 $`u`$）；去噪器 $`D_\theta(x;\sigma)`$ 是本章的 $`x_\theta`$，切线 $`(x-D_\theta)/\sigma`$ 是 $`\epsilon_\theta`$。
@@ -879,7 +971,11 @@ $`h`$ 和 $`h^2`$ 项与精确解一致，局部 $`O(h^3)`$、全局二阶，与
 
 此时 $`c_t=0`$，“旧噪声”的系数为零：$`x_{t-1}=\sqrt{\bar\alpha_{t-1}}\,x_\theta(x_t,t)+\sqrt{1-\bar\alpha_{t-1}}\,z`$。每一步都是：预测干净数据，丢掉当前的全部噪声，再用全新的噪声加噪到 $`t-1`$ 水平。
 
-边缘仍然正确（若 $`x_\theta`$ 换成真实 $`x_0`$）。但 $`x_\theta`$ 是后验均值 $`\mathbb E[x_0\mid x_t]`$，高噪声时它是许多可能数据的平均；把平均值重新加噪得到的分布不是 $`p_{t-1}`$。$`x_u`$ 中关于“是哪个 $`x_0`$”的信息只通过 $`x_\theta`$ 这个均值传给下一步，相邻步之间的关联最弱，需要的步数最多。它对应 $`\eta\gt1`$ 的一端；一致性模型的多步采样（15 章）正是这种“去噪到底再重新加噪”的结构，那里的网络输出的是轨迹端点而不是后验均值，所以可行。
+若 $`x_\theta`$ 换成真实 $`x_0`$，边缘仍然正确。但 $`x_\theta`$ 是后验均值 $`\mathbb E[x_0\mid x_t]`$，是许多可能数据的平均，比真实数据更集中；把平均值重新加噪得到的分布不是 $`p_{t-1}`$。
+
+**加步数也救不回来。** 取数据 $`\mathcal N(0,1)`$，用 $`\bar\sigma`$ 坐标：$`x_\theta=\bar x/(1+\bar\sigma^2)`$，所以一步把方差 $`V`$ 变成 $`V/(1+\bar\sigma^2)^2+\bar\sigma_s^2`$。步子无限密时 $`\bar\sigma_s\to\bar\sigma`$，$`V`$ 停在不动点 $`(1+\bar\sigma^2)^2/(2+\bar\sigma^2)`$，$`\bar\sigma\to0`$ 时是 $`1/2`$，而数据方差是 $`1`$。原因是每步注入的噪声没有随步长一起变小；固定 $`\eta`$ 时 $`\tilde\sigma`$ 随步长趋于 0，才有正确的极限。
+
+它对应 $`\eta\gt1`$ 的一端；一致性模型的多步采样（15 章）正是这种“去噪到底再重新加噪”的结构，那里的网络输出的是轨迹端点而不是后验均值，所以可行。
 
 </details>
 
@@ -939,16 +1035,16 @@ $`h`$ 和 $`h^2`$ 项与精确解一致，局部 $`O(h^3)`$、全局二阶，与
 
 ## 一段话总结
 
-采样是在冻结的网络上解概率流 ODE，训练时的步数不约束采样步数。DDIM 从 DDPM 一侧到达这个结论：训练目标只依赖每个时刻的边缘，于是可以换一个边缘相同的正向过程，得到带参数 $`\eta`$ 的一族采样器，$`\eta=1`$ 是祖先采样，$`\eta=0`$ 是确定的、可以跳步的更新 $`x_s=\alpha_sx_\theta+\sigma_s\epsilon_\theta`$。这个更新在坐标 $`(\sigma/\alpha,\,x/\alpha)`$ 下就是 ODE $`d\bar x/d\bar\sigma=\epsilon_\theta`$ 的 Euler 步，也是一阶指数积分器，也是线性路径上 flow matching 的 Euler 步。更高的精度来自两条路：通用的高阶方法（Heun，局部误差从 $`h^2`$ 降到 $`h^3`$），和利用半线性结构、只对 $`\epsilon_\theta`$ 或 $`x_\theta`$ 沿 $`\lambda`$ 的变化做近似的指数积分器（DPM-Solver 系列），后者的多步版本每步一次调用达到二阶。轨迹的曲率集中在噪声水平与数据尺度可比的低噪声端，网格必须在那里加密，这一点对误差的影响不亚于方法的阶。随机采样在每步之间插入精确的加噪，能纠正网络误差的累积，但需要更多步数；少步场景用确定采样。求解器能把 NFE 压到十几步，再往下需要重新训练，那是 15、16 章的内容。
+采样是在冻结的网络上解概率流 ODE，训练时的步数不约束采样步数。DDIM 从 DDPM 一侧到达这个结论：训练目标只依赖每个时刻的边缘，于是可以换一个边缘相同的过程，得到带参数 $`\eta`$ 的一族采样器。$`\eta=1`$ 是祖先采样；$`\eta=0`$ 是确定的、可以跳步的更新 $`x_s=\alpha_sx_\theta+\sigma_s\epsilon_\theta`$。这个更新同时是 $`d\bar x/d\bar\sigma=\epsilon_\theta`$ 的 Euler 步、一阶指数积分器，以及线性路径上 flow matching 的 Euler 步。提高精度有两条路：通用的高阶方法（Heun）；只近似 $`\epsilon_\theta`$ 或 $`x_\theta`$ 沿 $`\lambda`$ 变化的指数积分器（DPM-Solver 系列），其多步版本每步一次调用就有二阶精度。轨迹的弯集中在噪声水平不高于数据尺度的低噪声端，网格要在那里加密，这对误差的影响不亚于方法的阶。随机采样在步间插入精确的加噪，能冲淡累积误差，但需要更多步数；少步场景用确定采样。求解器能把 NFE 压到十几步，再往下需要重新训练，那是 15、16 章的内容。
 
 ## 来源
 
-本章的推导在正文完整给出。七张图由 `scripts/figures/book09_figures.py` 生成，表格数字由 `scripts/figures/book09_oracle.py` 打印，两者从仓库根目录运行，固定随机种子，CPU 上各约 20 秒。数据是 §1.2 的一维高斯混合，score 为闭式；误差–步数实验用 4000 个初始噪声，$`W_1`$ 实验用 5 万个样本。
+本章的推导在正文完整给出。七张图由 `scripts/figures/book09_figures.py` 生成，表格数字由 `scripts/figures/book09_oracle.py` 打印，两者从仓库根目录运行，固定随机种子，CPU 上各约 20 秒。数据是 §1.2 的一维高斯混合，score 为闭式；误差–步数实验用 4000 个初始噪声，$`W_1`$ 实验用 5 万个样本。用到的节号与公式号见上面的阅读指引。
 
-- Song, Meng & Ermon, *Denoising Diffusion Implicit Models*, ICLR 2021，[arXiv:2010.02502](https://arxiv.org/abs/2010.02502)：§3.1 式 (7)、§4.1 式 (12)、§4.2、§4.3 式 (13)–(14)、§5 式 (16)、§3.2 定理 1、§5.1 表 1。
-- Lu et al., *DPM-Solver*, NeurIPS 2022，[arXiv:2206.00927](https://arxiv.org/abs/2206.00927)：式 (2.7)、命题 3.1 式 (3.4)、式 (3.7)、Algorithm 1、定理 3.2、§3.3、§4.1。
-- Lu et al., *DPM-Solver++*，[arXiv:2211.01095](https://arxiv.org/abs/2211.01095)：命题 4.1 式 (8)、Algorithm 1 与 2、§3、§4.2、§6.1。
-- Karras et al., *Elucidating the Design Space of Diffusion-Based Generative Models*, NeurIPS 2022，[arXiv:2206.00364](https://arxiv.org/abs/2206.00364)：§3、§4、Algorithm 1 与 2、表 1（$`\sigma_{\min}=0.002`$、$`\sigma_{\max}=80`$、$`\rho=7`$）。
+- Song, Meng & Ermon, *Denoising Diffusion Implicit Models*, ICLR 2021，[arXiv:2010.02502](https://arxiv.org/abs/2010.02502)。
+- Lu et al., *DPM-Solver*, NeurIPS 2022，[arXiv:2206.00927](https://arxiv.org/abs/2206.00927)。
+- Lu et al., *DPM-Solver++*，[arXiv:2211.01095](https://arxiv.org/abs/2211.01095)。
+- Karras et al., *Elucidating the Design Space of Diffusion-Based Generative Models*, NeurIPS 2022，[arXiv:2206.00364](https://arxiv.org/abs/2206.00364)：表 1 的默认参数（$`\sigma_{\min}=0.002`$、$`\sigma_{\max}=80`$、$`\rho=7`$）。
 - Zhang & Chen, *Fast Sampling of Diffusion Models with Exponential Integrator*, ICLR 2023，[arXiv:2204.13902](https://arxiv.org/abs/2204.13902)。
 - Zhao et al., *UniPC*, NeurIPS 2023，[arXiv:2302.04867](https://arxiv.org/abs/2302.04867)。
 - Song et al., *Score-Based Generative Modeling through Stochastic Differential Equations*, ICLR 2021，[arXiv:2011.13456](https://arxiv.org/abs/2011.13456)：概率流 ODE，见 [06 章](06-sde-probability-flow.md)。

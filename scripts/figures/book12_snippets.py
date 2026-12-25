@@ -36,10 +36,10 @@ class ResBlock(nn.Module):
         nn.init.zeros_(self.conv2.weight); nn.init.zeros_(self.conv2.bias)
 
     def forward(self, h, e):
-        r = self.conv1(F.silu(self.norm1(h)))
+        mid = self.conv1(F.silu(self.norm1(h)))            # h_mid
         y_s, y_b = self.emb(e)[:, :, None, None].chunk(2, dim=1)
-        r = (1 + y_s) * self.norm2(r) + y_b                # AdaGN
-        return h + self.conv2(F.silu(r))                   # identity at init
+        mid = (1 + y_s) * self.norm2(mid) + y_b            # AdaGN
+        return h + self.conv2(F.silu(mid))                 # identity at init
 
 
 h, e = torch.randn(2, 32, 16, 16), torch.randn(2, 128)
